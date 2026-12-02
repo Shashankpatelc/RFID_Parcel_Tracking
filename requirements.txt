@@ -1,0 +1,5 @@
+# Runtime
+Flask>=3.0,<4.0
+
+# Development / testing
+pytest>=8.0,<9.0

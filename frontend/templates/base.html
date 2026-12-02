@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Dashboard · RFID Parcel Tracking{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="{{ url_for('dashboard.index') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="1.7" stroke-linecap="round">
+          <path d="M21 9a13.5 13.5 0 0 0-18 0"/>
+          <path d="M17.5 12.5a8.5 8.5 0 0 0-11 0"/>
+          <circle cx="12" cy="17" r="1.7" fill="currentColor" stroke="none"/>
+        </svg>
+      </span>
+      <span class="brand-text">RFID <span>Parcel Tracking</span></span>
+    </a>
+    <nav class="nav" aria-label="Main navigation">
+      <a href="{{ url_for('dashboard.index') }}"
+         class="{{ 'active' if active_page == 'dashboard' }}">Dashboard</a>
+      <a href="{{ url_for('parcels.parcels_page') }}"
+         class="{{ 'active' if active_page == 'parcels' }}">Parcels</a>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('parcels.register_parcel') }}">+ Register parcel</a>
+    </nav>
+  </div>
+</header>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    <div class="container flashes">
+      {% for category, message in messages %}
+        <div class="alert alert-{{ category }}">{{ message }}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endwith %}
+
+<main class="container">
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+  RFID Parcel Tracking · ESP32 + MFRC522 scanners · Flask + SQLite backend
+</footer>
+
+{% block scripts %}{% endblock %}
+</body>
+</html>

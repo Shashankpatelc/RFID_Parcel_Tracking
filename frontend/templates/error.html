@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Error {{ code }} · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<div class="card error-card">
+  <div class="error-code">{{ code }}</div>
+  <h1 class="error-title">{{ message }}</h1>
+  <p class="page-sub">The page you were looking for could not be found or the request was invalid.</p>
+  <div class="form-actions">
+    <a class="btn btn-primary" href="{{ url_for('dashboard.index') }}">Back to dashboard</a>
+    <a class="btn btn-ghost" href="{{ url_for('parcels.parcels_page') }}">View parcels</a>
+  </div>
+</div>
+{% endblock %}

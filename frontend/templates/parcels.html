@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+
+{% block title %}Parcels · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Parcels</h1>
+    <p class="page-sub">{{ total }} parcel{{ 's' if total != 1 }} tracked</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('parcels.register_parcel') }}">+ Register parcel</a>
+</div>
+
+<form class="filters card" method="get" action="{{ url_for('parcels.parcels_page') }}">
+  <input type="search" name="search" value="{{ search }}"
+         placeholder="Search tracking no., tag UID, recipient or destination">
+  <select name="status">
+    <option value="">All statuses</option>
+    {% for status_option in statuses %}
+      <option value="{{ status_option.value }}" {{ 'selected' if status == status_option.value }}>
+        {{ status_option.label }}
+      </option>
+    {% endfor %}
+  </select>
+  <button class="btn btn-primary" type="submit">Apply</button>
+  {% if search or status %}
+    <a class="btn btn-ghost" href="{{ url_for('parcels.parcels_page') }}">Clear</a>
+  {% endif %}
+</form>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Tracking</th><th>Recipient</th><th>Destination</th>
+          <th>Tag UID</th><th>Status</th><th>Last scan</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for parcel in parcels %}
+          <tr>
+            <td><a class="mono link" href="{{ url_for('parcels.parcel_details', tracking_number=parcel.tracking_number) }}">{{ parcel.tracking_number }}</a></td>
+            <td>
+              {{ parcel.recipient_name }}
+              {% if parcel.recipient_phone %}<div class="muted small">{{ parcel.recipient_phone }}</div>{% endif %}
+            </td>
+            <td>{{ parcel.destination }}</td>
+            <td class="mono">{{ parcel.tag_uid | format_uid }}</td>
+            <td><span class="badge badge-{{ parcel.status }}">{{ status_labels.get(parcel.status, parcel.status) }}</span></td>
+            <td class="nowrap">{{ parcel.last_scan_at | time_ago if parcel.last_scan_at else '—' }}</td>
+            <td class="right"><a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcel_details', tracking_number=parcel.tracking_number) }}">View</a></td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="7" class="empty">
+              No parcels match your filters.
+              <a href="{{ url_for('parcels.register_parcel') }}">Register the first one →</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if pages > 1 %}
+    <div class="pagination">
+      {% if page > 1 %}
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcels_page', search=search, status=status, page=page - 1) }}">← Prev</a>
+      {% endif %}
+      <span class="muted small">Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcels_page', search=search, status=status, page=page + 1) }}">Next →</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

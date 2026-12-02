@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+
+{% block title %}{{ parcel.tracking_number }} · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{{ url_for('parcels.parcels_page') }}">← All parcels</a>
+
+<div class="card detail-head">
+  <div class="detail-main">
+    <div class="detail-top">
+      <h1 class="mono">{{ parcel.tracking_number }}</h1>
+      <span class="badge badge-{{ parcel.status }}">{{ status_labels.get(parcel.status, parcel.status) }}</span>
+    </div>
+    <p class="page-sub">{{ parcel.recipient_name }} · {{ parcel.destination }}</p>
+
+    <div class="meta-grid">
+      <div class="meta-item"><span>Tag UID</span><strong class="mono">{{ parcel.tag_uid | format_uid }}</strong></div>
+      <div class="meta-item"><span>Phone</span><strong>{{ parcel.recipient_phone or '—' }}</strong></div>
+      <div class="meta-item"><span>Origin</span><strong>{{ parcel.origin_location_name or '—' }}</strong></div>
+      <div class="meta-item"><span>Registered</span><strong>{{ parcel.created_at | format_dt }}</strong></div>
+      <div class="meta-item"><span>Last update</span><strong>{{ parcel.updated_at | format_dt }}</strong></div>
+      <div class="meta-item"><span>Scans</span><strong>{{ parcel.scan_count }}</strong></div>
+    </div>
+
+    {% if parcel.notes %}<p class="notes">{{ parcel.notes }}</p>{% endif %}
+  </div>
+
+  <div class="detail-actions">
+    <form class="scan-form" method="post"
+          action="{{ url_for('parcels.record_scan_form', tracking_number=parcel.tracking_number) }}">
+      <label for="location_code">Record scan at checkpoint</label>
+      <div class="scan-form-row">
+        <select id="location_code" name="location_code" required>
+          {% for location in locations %}
+            <option value="{{ location.code }}">{{ location.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn btn-primary" type="submit">Scan</button>
+      </div>
+      <p class="hint">Simulates a scanner reading this tag at the chosen checkpoint.</p>
+    </form>
+
+    <form method="post"
+          action="{{ url_for('parcels.delete_parcel_form', tracking_number=parcel.tracking_number) }}"
+          onsubmit="return confirm('Delete {{ parcel.tracking_number }} and its scan history?');">
+      <button class="btn btn-danger-ghost btn-sm" type="submit">Delete parcel</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">Tracking timeline</h2>
+      <span class="card-sub">{{ scans | length }} scan{{ 's' if scans | length != 1 }}</span>
+    </div>
+
+    {% if scans %}
+      <ol class="timeline">
+        {% for scan in scans | reverse %}
+          <li class="timeline-item">
+            <span class="timeline-dot dot-{{ scan.stage or 'none' }}"></span>
+            <div class="timeline-body">
+              <div class="timeline-top">
+                <strong>{{ scan.location_name or 'Unknown checkpoint' }}</strong>
+                <span class="muted small mono">{{ scan.location_code or '' }}</span>
+              </div>
+              <div class="muted small">{{ scan.scanned_at | format_dt }} · {{ scan.scanned_at | time_ago }}</div>
+              <div class="muted small mono">
+                device {{ scan.device_id }}{% if scan.rssi is not none %} · rssi {{ scan.rssi }} dBm{% endif %}
+              </div>
+            </div>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="empty">No scans yet — this parcel is waiting for its first checkpoint read.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title">Journey progress</h2>
+    </div>
+    <ol class="progress-steps">
+      {% for step in journey %}
+        <li class="step {{ 'done' if step.done }} {{ 'current' if step.current }}">
+          <span class="step-dot"></span>
+          <div>
+            <div class="step-label">{{ step.label }}</div>
+            <div class="step-desc muted small">{{ step.hint }}</div>
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+
+    <div class="api-hint">
+      <div class="api-hint-title">Scanner payload for this tag</div>
+      <pre class="code-block">curl -X POST http://&lt;server&gt;:5000/api/scans \
+  -H 'Content-Type: application/json' \
+  -d '{"tag_uid":"{{ parcel.tag_uid }}","device_id":"ESP32-HUB-01","location_code":"MYS-HUB"}'</pre>
+    </div>
+  </section>
+</div>
+{% endblock %}
