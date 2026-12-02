@@ -359,3 +359,43 @@ def test_delete_parcel_via_web_form(client):
     response = client.post(f"/parcels/{parcel['tracking_number']}/delete")
     assert response.status_code == 302
     assert client.get(f"/api/parcels/{parcel['tracking_number']}").status_code == 404
+
+
+def test_parcels_list_offers_removal_controls(client):
+    parcel = _create_parcel(client)
+    html = client.get("/parcels").get_data(as_text=True)
+    assert f"/parcels/{parcel['tracking_number']}/delete" in html   # per-row delete
+    assert "/parcels/bulk-delete" in html                            # bulk delete form
+    assert 'name="tracking_numbers"' in html                         # row checkboxes
+
+
+def test_bulk_delete_parcels_via_web_form(client):
+    first = _create_parcel(client, tag_uid="04A3B2C1")
+    second = _create_parcel(client, tag_uid="04A3B2C2")
+    third = _create_parcel(client, tag_uid="04A3B2C3")
+
+    response = client.post("/parcels/bulk-delete", data={
+        "tracking_numbers": [first["tracking_number"], second["tracking_number"]],
+        "status": "registered",
+    })
+    assert response.status_code == 302
+
+    remaining = client.get("/api/parcels").get_json()
+    assert remaining["total"] == 1
+    assert remaining["items"][0]["tracking_number"] == third["tracking_number"]
+
+
+def test_bulk_delete_without_selection_is_a_noop(client):
+    parcel = _create_parcel(client)
+    response = client.post("/parcels/bulk-delete", data={"status": ""})
+    assert response.status_code == 302
+    assert client.get(f"/api/parcels/{parcel['tracking_number']}").status_code == 200
+
+
+def test_bulk_delete_removes_scan_history_too(client):
+    parcel = _create_parcel(client)
+    _scan(client, tag_uid=parcel["tag_uid"])
+    client.post("/parcels/bulk-delete", data={"tracking_numbers": [parcel["tracking_number"]]})
+    stats = client.get("/api/dashboard/stats").get_json()
+    assert stats["total_parcels"] == 0
+    assert stats["scans_total"] == 0

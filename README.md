@@ -25,6 +25,8 @@ which advances each parcel's status and powers a **live web dashboard**.
   feed that auto-refreshes every 10 seconds; stale shipments are flagged.
 - **Parcel timeline** — per-parcel scan history, journey progress and one-click scan simulation
   from the web console (handy without hardware).
+- **Parcel removal** — delete a single parcel straight from the list or its detail page, or tick
+  several rows and bulk-delete them in one action (scan history is removed with the parcel).
 - **Scanner-friendly REST API** — JSON in/out, meaningful status codes, optional shared
   `X-API-Key` secret for devices.
 - **ESP32 firmware** — ready-to-flash Arduino sketch with Wi-Fi reconnect, tag debouncing,
@@ -55,7 +57,12 @@ which advances each parcel's status and powers a **live web dashboard**.
 ├── frontend/
 │   ├── static/css/style.css
 │   ├── static/js/dashboard.js  # live polling + rendering
+│   ├── static/js/parcels.js    # row selection + bulk delete
 │   └── templates/…             # dashboard, parcels, register, details, error
+├── docs/
+│   ├── DASHBOARD_USER_GUIDE.md   # every dashboard/page option explained
+│   ├── DASHBOARD_USER_GUIDE.docx # Word export of the guide
+│   └── build_docx.py             # regenerates the .docx from the Markdown
 └── tests/
     ├── test_database.py        # schema + service layer
     └── test_api.py             # REST API + server-rendered pages
@@ -172,6 +179,13 @@ All settings are environment variables (see `backend/config.py`):
 Add your own checkpoints with plain SQL (`INSERT INTO locations ...`) — scans at a location
 with stage `transit` mark parcels in transit, `out_for_delivery` marks them out for delivery,
 and `delivered` completes the journey.
+
+## Documentation
+
+The complete user guide — every dashboard option, page, filter, action, status rule and API
+endpoint explained — lives in [`docs/DASHBOARD_USER_GUIDE.md`](docs/DASHBOARD_USER_GUIDE.md).
+A Word version is available at `docs/DASHBOARD_USER_GUIDE.docx`; regenerate it after editing
+the Markdown with `python docs/build_docx.py`.
 
 ## Testing
 

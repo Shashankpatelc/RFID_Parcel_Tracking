@@ -140,6 +140,26 @@ def delete_parcel_form(tracking_number):
     return redirect(url_for("parcels.parcels_page"))
 
 
+@parcel_bp.route("/parcels/bulk-delete", methods=["POST"])
+def bulk_delete_parcels():
+    """Remove every parcel whose checkbox was ticked on the list page."""
+    db = get_db()
+    tracking_numbers = request.form.getlist("tracking_numbers")
+    deleted = sum(1 for number in tracking_numbers if parcel_service.delete_parcel(db, number))
+
+    if deleted:
+        flash(f"Deleted {deleted} parcel{'s' if deleted != 1 else ''} and their scan history.",
+              "success")
+    else:
+        flash("No parcels were selected.", "error")
+
+    search = (request.form.get("search") or "").strip()
+    status = request.form.get("status") or ""
+    if status not in STATUSES:
+        status = ""
+    return redirect(url_for("parcels.parcels_page", search=search, status=status))
+
+
 # ---------------------------------------------------------------------------
 # JSON API
 # ---------------------------------------------------------------------------

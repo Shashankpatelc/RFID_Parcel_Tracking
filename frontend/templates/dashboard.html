@@ -12,17 +12,17 @@
 <section class="grid kpis">
   <div class="card kpi">
     <span class="kpi-label">Total parcels</span>
-    <span class="kpi-value" id="stat-total">{{ stats.total_parcels }}</span>
-    <span class="kpi-foot"><span id="foot-registered">{{ stats.by_status.registered }}</span> registered, awaiting first scan</span>
+    <a class="kpi-value-link" href="{{ url_for('parcels.parcels_page') }}"><span class="kpi-value" id="stat-total">{{ stats.total_parcels }}</span></a>
+    <span class="kpi-foot"><a class="kpi-link" href="{{ url_for('parcels.parcels_page', status='registered') }}"><span id="foot-registered">{{ stats.by_status.registered }}</span> registered, awaiting first scan</a></span>
   </div>
   <div class="card kpi kpi-accent-amber">
     <span class="kpi-label">In transit</span>
-    <span class="kpi-value" id="stat-active">{{ stats.active_parcels }}</span>
-    <span class="kpi-foot"><span id="stat-stale">{{ stats.stale_parcels }}</span> stale (no scan in {{ stale_hours }}h)</span>
+    <a class="kpi-value-link" href="{{ url_for('parcels.parcels_page', status='in_transit') }}"><span class="kpi-value" id="stat-active">{{ stats.active_parcels }}</span></a>
+    <span class="kpi-foot"><a class="kpi-link" href="{{ url_for('parcels.parcels_page', status='in_transit') }}"><span id="stat-stale">{{ stats.stale_parcels }}</span> stale (no scan in {{ stale_hours }}h)</a></span>
   </div>
   <div class="card kpi kpi-accent-green">
     <span class="kpi-label">Delivered</span>
-    <span class="kpi-value" id="stat-delivered">{{ stats.by_status.delivered }}</span>
+    <a class="kpi-value-link" href="{{ url_for('parcels.parcels_page', status='delivered') }}"><span class="kpi-value" id="stat-delivered">{{ stats.by_status.delivered }}</span></a>
     <span class="kpi-foot"><span id="stat-rate">{{ stats.delivery_rate }}</span>% delivery rate</span>
   </div>
   <div class="card kpi kpi-accent-indigo">
@@ -48,10 +48,10 @@
     </div>
     <div class="legend">
       {% for status, count in stats.by_status.items() %}
-        <span class="legend-item">
+        <a class="legend-item" href="{{ url_for('parcels.parcels_page', status=status) }}">
           <span class="swatch seg-{{ status }}"></span>
           {{ status_labels.get(status, status) }} · <strong data-legend="{{ status }}">{{ count }}</strong>
-        </span>
+        </a>
       {% endfor %}
     </div>
     <p class="muted small">
