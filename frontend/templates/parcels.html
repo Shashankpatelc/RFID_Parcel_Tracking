@@ -14,16 +14,12 @@
 <form class="filters card" method="get" action="{{ url_for('parcels.parcels_page') }}">
   <input type="search" name="search" value="{{ search }}"
          placeholder="Search tracking no., tag UID, recipient or destination">
-  <select name="status">
-    <option value="">All statuses</option>
-    {% for status_option in statuses %}
-      <option value="{{ status_option.value }}" {{ 'selected' if status == status_option.value }}>
-        {{ status_option.label }}
-      </option>
-    {% endfor %}
-  </select>
+  <label class="filter-check">
+    <input type="checkbox" name="awaiting" value="1" {{ 'checked' if awaiting }}>
+    Awaiting first scan only
+  </label>
   <button class="btn btn-primary" type="submit">Apply</button>
-  {% if search or status %}
+  {% if search or awaiting %}
     <a class="btn btn-ghost" href="{{ url_for('parcels.parcels_page') }}">Clear</a>
   {% endif %}
 </form>
@@ -31,7 +27,7 @@
 <div class="card">
   <form id="bulk-delete-form" method="post" action="{{ url_for('parcels.bulk_delete_parcels') }}">
     <input type="hidden" name="search" value="{{ search }}">
-    <input type="hidden" name="status" value="{{ status }}">
+    <input type="hidden" name="awaiting" value="{{ '1' if awaiting else '' }}">
   </form>
 
   <div class="bulk-bar" id="bulk-bar" hidden>
@@ -39,7 +35,7 @@
     <button class="btn btn-danger-ghost btn-sm" type="submit" form="bulk-delete-form"
             id="bulk-delete-btn">Delete selected</button>
     <button class="btn btn-ghost btn-sm" type="button" id="bulk-clear">Clear selection</button>
-    <span class="muted small">Removes the parcels and their scan history.</span>
+    <span class="muted small">Removes the parcels and their arrival history.</span>
   </div>
 
   <div class="table-wrap">
@@ -48,7 +44,8 @@
         <tr>
           <th class="check-col"><input type="checkbox" id="select-all" aria-label="Select all parcels"></th>
           <th>Tracking</th><th>Recipient</th><th>Destination</th>
-          <th>Tag UID</th><th>Status</th><th>Last scan</th><th class="right">Actions</th>
+          <th>Tag UID</th><th class="right">Arrivals</th><th>Last checkpoint</th>
+          <th>Last seen</th><th class="right">Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -64,20 +61,21 @@
             </td>
             <td>{{ parcel.destination }}</td>
             <td class="mono">{{ parcel.tag_uid | format_uid }}</td>
-            <td><span class="badge badge-{{ parcel.status }}">{{ status_labels.get(parcel.status, parcel.status) }}</span></td>
+            <td class="right">{{ parcel.scan_count }}</td>
+            <td>{{ parcel.last_checkpoint_name or '—' }}</td>
             <td class="nowrap">{{ parcel.last_scan_at | time_ago if parcel.last_scan_at else '—' }}</td>
             <td class="row-actions">
               <a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcel_details', tracking_number=parcel.tracking_number) }}">View</a>
               <form class="inline-form" method="post"
                     action="{{ url_for('parcels.delete_parcel_form', tracking_number=parcel.tracking_number) }}"
-                    onsubmit="return confirm('Delete parcel {{ parcel.tracking_number }}? Its scan history will be removed too.');">
+                    onsubmit="return confirm('Delete parcel {{ parcel.tracking_number }}? Its arrival history will be removed too.');">
                 <button class="btn btn-danger-ghost btn-sm" type="submit">Delete</button>
               </form>
             </td>
           </tr>
         {% else %}
           <tr>
-            <td colspan="8" class="empty">
+            <td colspan="9" class="empty">
               No parcels match your filters.
               <a href="{{ url_for('parcels.register_parcel') }}">Register the first one →</a>
             </td>
@@ -90,11 +88,11 @@
   {% if pages > 1 %}
     <div class="pagination">
       {% if page > 1 %}
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcels_page', search=search, status=status, page=page - 1) }}">← Prev</a>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcels_page', search=search, awaiting='1' if awaiting else None, page=page - 1) }}">← Prev</a>
       {% endif %}
       <span class="muted small">Page {{ page }} of {{ pages }}</span>
       {% if page < pages %}
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcels_page', search=search, status=status, page=page + 1) }}">Next →</a>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcels_page', search=search, awaiting='1' if awaiting else None, page=page + 1) }}">Next →</a>
       {% endif %}
     </div>
   {% endif %}

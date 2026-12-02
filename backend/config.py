@@ -24,9 +24,6 @@ class Config:
     # `X-API-Key` header. Leave unset to accept scans from any device.
     SCANNER_API_KEY = os.environ.get("SCANNER_API_KEY") or None
 
-    # A parcel with no scan for this many hours is flagged as stale.
-    STALE_AFTER_HOURS = int(os.environ.get("STALE_AFTER_HOURS", "48"))
-
     # Pagination defaults for the parcel list / API.
     PER_PAGE_DEFAULT = int(os.environ.get("PER_PAGE_DEFAULT", "20"))
     PER_PAGE_MAX = 100

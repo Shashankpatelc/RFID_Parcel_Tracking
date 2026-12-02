@@ -4,16 +4,8 @@ from flask import (Blueprint, abort, current_app, flash, jsonify, redirect,
 
 from backend.database import get_db
 from backend.services import parcel_service, scan_service
-from backend.services.parcel_service import STATUSES, STATUS_LABELS, STATUS_RANK
 
 parcel_bp = Blueprint("parcels", __name__)
-
-_JOURNEY_STEPS = (
-    ("registered", "Registered at origin", "Tag attached at the origin checkpoint"),
-    ("in_transit", "In transit", "Moving between sorting hubs"),
-    ("out_for_delivery", "Out for delivery", "Loaded for last-mile delivery"),
-    ("delivered", "Delivered", "Confirmed at the delivery point"),
-)
 
 
 def _int_arg(name, default):
@@ -30,14 +22,12 @@ def _int_arg(name, default):
 @parcel_bp.route("/parcels")
 def parcels_page():
     db = get_db()
-    status = request.args.get("status") or None
-    if status not in STATUSES:
-        status = None
     search = (request.args.get("search") or "").strip() or None
+    awaiting = request.args.get("awaiting") == "1"
 
     result = parcel_service.list_parcels(
-        db, status=status, search=search, page=max(_int_arg("page", 1), 1),
-        per_page=current_app.config["PER_PAGE_DEFAULT"],
+        db, search=search, awaiting_first_scan=awaiting,
+        page=max(_int_arg("page", 1), 1), per_page=current_app.config["PER_PAGE_DEFAULT"],
     )
     return render_template(
         "parcels.html",
@@ -46,7 +36,7 @@ def parcels_page():
         page=result["page"],
         pages=result["pages"],
         search=search or "",
-        status=status or "",
+        awaiting=awaiting,
         active_page="parcels",
     )
 
@@ -83,32 +73,22 @@ def parcel_details(tracking_number):
     scans = parcel_service.parcel_scans(db, parcel["id"])
     locations = parcel_service.list_locations(db)
 
-    current_rank = STATUS_RANK[parcel["status"]]
-    journey = [
-        {
-            "key": key,
-            "label": label,
-            "hint": hint,
-            "done": STATUS_RANK[key] < current_rank
-            or (parcel["status"] == "delivered" and key == "delivered"),
-            "current": parcel["status"] == key,
-        }
-        for key, label, hint in _JOURNEY_STEPS
-    ]
-
     return render_template(
         "parcel_details.html",
         parcel=parcel,
         scans=scans,
         locations=locations,
-        journey=journey,
+        first_arrival=scans[0] if scans else None,
+        latest_arrival=scans[-1] if scans else None,
+        distinct_checkpoints=len({scan["location_id"] for scan in scans
+                                  if scan["location_id"] is not None}),
         active_page="parcels",
     )
 
 
 @parcel_bp.route("/parcels/<tracking_number>/scan", methods=["POST"])
 def record_scan_form(tracking_number):
-    """Record a scan from the web console (handy without physical hardware)."""
+    """Record a checkpoint arrival from the web console (handy without hardware)."""
     db = get_db()
     parcel = parcel_service.get_parcel(db, tracking_number)
     if parcel is None:
@@ -123,10 +103,8 @@ def record_scan_form(tracking_number):
     except scan_service.ScanError as exc:
         flash(str(exc), "error")
     else:
-        message = f"Scan recorded at {result['scan']['location_name'] or 'an unknown checkpoint'}."
-        if result["status_changed"]:
-            message += f" Status → {STATUS_LABELS.get(result['new_status'], result['new_status'])}."
-        flash(message, "success")
+        flash(f"Arrival recorded at {result['scan']['location_name'] or 'an unknown checkpoint'}.",
+              "success")
 
     return redirect(url_for("parcels.parcel_details", tracking_number=tracking_number))
 
@@ -134,7 +112,7 @@ def record_scan_form(tracking_number):
 @parcel_bp.route("/parcels/<tracking_number>/delete", methods=["POST"])
 def delete_parcel_form(tracking_number):
     if parcel_service.delete_parcel(get_db(), tracking_number):
-        flash(f"Parcel {tracking_number} and its scan history were deleted.", "success")
+        flash(f"Parcel {tracking_number} and its arrival history were deleted.", "success")
     else:
         flash(f"Parcel {tracking_number} was not found.", "error")
     return redirect(url_for("parcels.parcels_page"))
@@ -148,16 +126,15 @@ def bulk_delete_parcels():
     deleted = sum(1 for number in tracking_numbers if parcel_service.delete_parcel(db, number))
 
     if deleted:
-        flash(f"Deleted {deleted} parcel{'s' if deleted != 1 else ''} and their scan history.",
+        flash(f"Deleted {deleted} parcel{'s' if deleted != 1 else ''} and their arrival history.",
               "success")
     else:
         flash("No parcels were selected.", "error")
 
     search = (request.form.get("search") or "").strip()
-    status = request.form.get("status") or ""
-    if status not in STATUSES:
-        status = ""
-    return redirect(url_for("parcels.parcels_page", search=search, status=status))
+    awaiting = request.form.get("awaiting") == "1"
+    return redirect(url_for("parcels.parcels_page", search=search,
+                            awaiting="1" if awaiting else None))
 
 
 # ---------------------------------------------------------------------------
@@ -169,15 +146,13 @@ def api_parcels():
     db = get_db()
 
     if request.method == "GET":
-        status = request.args.get("status") or None
-        if status not in STATUSES:
-            status = None
         search = (request.args.get("search") or "").strip() or None
+        awaiting = request.args.get("awaiting") == "1"
         per_page = max(1, min(_int_arg("per_page", current_app.config["PER_PAGE_DEFAULT"]),
                               current_app.config["PER_PAGE_MAX"]))
         return jsonify(parcel_service.list_parcels(
-            db, status=status, search=search, page=max(_int_arg("page", 1), 1),
-            per_page=per_page,
+            db, search=search, awaiting_first_scan=awaiting,
+            page=max(_int_arg("page", 1), 1), per_page=per_page,
         ))
 
     payload = request.get_json(silent=True)

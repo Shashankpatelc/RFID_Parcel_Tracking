@@ -1,6 +1,4 @@
 """End-to-end tests of the JSON API and the server-rendered pages."""
-import pytest
-
 from backend.utils import to_db_timestamp
 
 
@@ -37,8 +35,8 @@ def test_create_parcel_via_api(client):
     parcel = _create_parcel(client, tag_uid="04:a3:b2:c1")
     assert parcel["tracking_number"].startswith("RPT-")
     assert parcel["tag_uid"] == "04A3B2C1"
-    assert parcel["status"] == "registered"
     assert parcel["origin_location_code"] == "ORG-01"
+    assert parcel["scan_count"] == 0
 
 
 def test_create_parcel_validation_error(client):
@@ -71,13 +69,14 @@ def test_list_and_filter_parcels(client):
 
     assert client.get("/api/parcels").get_json()["total"] == 2
 
-    in_transit = client.get("/api/parcels?status=in_transit").get_json()
-    assert in_transit["total"] == 1
-    assert in_transit["items"][0]["recipient_name"] == "Ananya Rao"
-
     assert client.get("/api/parcels?search=rahul").get_json()["total"] == 1
     # search accepts UIDs in any formatting
     assert client.get("/api/parcels?search=a3:b2:c2").get_json()["total"] == 1
+
+    # awaiting-first-scan filter returns only the unscanned parcel
+    awaiting = client.get("/api/parcels?awaiting=1").get_json()
+    assert awaiting["total"] == 1
+    assert awaiting["items"][0]["recipient_name"] == "Rahul Mehta"
 
 
 def test_get_parcel_detail_with_scans(client):
@@ -85,9 +84,8 @@ def test_get_parcel_detail_with_scans(client):
     _scan(client)
     body = client.get(f"/api/parcels/{parcel['tracking_number']}").get_json()
     assert body["parcel"]["tracking_number"] == parcel["tracking_number"]
-    assert body["parcel"]["status"] == "in_transit"
+    assert body["parcel"]["last_checkpoint_code"] == "MYS-HUB"
     assert len(body["scans"]) == 1
-    assert body["scans"][0]["location_code"] == "MYS-HUB"
     assert body["scans"][0]["location_name"] == "Mysuru Distribution Hub"
 
 
@@ -100,17 +98,17 @@ def test_get_unknown_parcel_returns_404_json(client):
 def test_patch_parcel(client):
     parcel = _create_parcel(client)
     response = client.patch(f"/api/parcels/{parcel['tracking_number']}",
-                            json={"recipient_name": "Renamed", "status": "exception"})
+                            json={"recipient_name": "Renamed", "notes": "Updated"})
     assert response.status_code == 200
     body = response.get_json()["parcel"]
     assert body["recipient_name"] == "Renamed"
-    assert body["status"] == "exception"
+    assert body["notes"] == "Updated"
 
 
-def test_patch_parcel_rejects_bad_status(client):
+def test_patch_parcel_rejects_bad_phone(client):
     parcel = _create_parcel(client)
     response = client.patch(f"/api/parcels/{parcel['tracking_number']}",
-                            json={"status": "teleported"})
+                            json={"recipient_phone": "not-a-phone"})
     assert response.status_code == 400
     assert response.get_json()["error"] == "validation_error"
 
@@ -122,54 +120,29 @@ def test_delete_parcel(client):
 
 
 # ---------------------------------------------------------------------------
-# Scan API
+# Scan API — every read registers a checkpoint arrival
 # ---------------------------------------------------------------------------
 
-def test_record_scan_moves_parcel_forward(client):
+def test_record_scan_registers_arrival(client):
     parcel = _create_parcel(client)
     response = _scan(client)
     assert response.status_code == 201
     body = response.get_json()
-    assert body["status_changed"] is True
-    assert body["previous_status"] == "registered"
-    assert body["new_status"] == "in_transit"
-    assert body["parcel"]["status"] == "in_transit"
     assert body["scan"]["location_code"] == "MYS-HUB"
     assert body["scan"]["device_id"] == "ESP32-HUB-01"
+    assert body["parcel"]["scan_count"] == 1
+    assert body["parcel"]["last_checkpoint_code"] == "MYS-HUB"
 
     detail = client.get(f"/api/parcels/{parcel['tracking_number']}").get_json()
-    assert detail["parcel"]["status"] == "in_transit"
     assert len(detail["scans"]) == 1
 
 
-def test_scan_at_origin_keeps_registered_status(client):
+def test_multiple_scans_update_latest_checkpoint(client):
     _create_parcel(client)
-    body = _scan(client, location_code="ORG-01").get_json()
-    assert body["status_changed"] is False
-    assert body["new_status"] == "registered"
-
-
-def test_scan_progresses_to_delivered(client):
-    _create_parcel(client)
-    for code in ("MYS-HUB", "BLR-SC", "OFD-01", "DLV-01"):
-        response = _scan(client, location_code=code)
-        assert response.status_code == 201
-    assert response.get_json()["parcel"]["status"] == "delivered"
-
-
-def test_delivered_parcel_does_not_regress(client):
-    _create_parcel(client)
-    _scan(client, location_code="DLV-01")
-    body = _scan(client, location_code="MYS-HUB").get_json()
-    assert body["parcel"]["status"] == "delivered"
-    assert body["status_changed"] is False
-
-
-def test_scan_recovers_exception_parcel(client):
-    parcel = _create_parcel(client)
-    client.patch(f"/api/parcels/{parcel['tracking_number']}", json={"status": "exception"})
-    body = _scan(client).get_json()
-    assert body["new_status"] == "in_transit"
+    _scan(client, location_code="MYS-HUB")
+    body = _scan(client, location_code="BLR-SC").get_json()
+    assert body["parcel"]["scan_count"] == 2
+    assert body["parcel"]["last_checkpoint_code"] == "BLR-SC"
 
 
 def test_scan_unknown_tag_returns_404(client):
@@ -206,7 +179,7 @@ def test_simulate_scan_by_tracking_number(client):
     assert response.status_code == 201
     body = response.get_json()
     assert body["scan"]["device_id"] == "simulator"
-    assert body["parcel"]["status"] == "in_transit"
+    assert body["parcel"]["last_checkpoint_code"] == "BLR-SC"
 
 
 def test_simulate_scan_requires_location(client):
@@ -264,18 +237,31 @@ def test_dashboard_stats(client):
     _create_parcel(client, tag_uid="04A3B2C1")
     _create_parcel(client, tag_uid="04A3B2C2")
     _scan(client, tag_uid="04A3B2C1", location_code="MYS-HUB", scanned_at=to_db_timestamp())
-    _scan(client, tag_uid="04A3B2C2", location_code="DLV-01", scanned_at=to_db_timestamp())
+    _scan(client, tag_uid="04A3B2C2", location_code="BLR-SC", scanned_at=to_db_timestamp())
 
     stats = client.get("/api/dashboard/stats").get_json()
     assert stats["total_parcels"] == 2
-    assert stats["by_status"]["in_transit"] == 1
-    assert stats["by_status"]["delivered"] == 1
+    assert stats["awaiting_first_scan"] == 0
+    assert stats["checkpoints"] == 6
     assert stats["scans_today"] == 2
     assert stats["scans_total"] == 2
-    assert stats["delivery_rate"] == 50.0
     assert len(stats["activity"]) == 7
     assert sum(day["count"] for day in stats["activity"]) == 2
+    arrivals = {row["code"]: row["count"] for row in stats["arrivals_by_checkpoint"]}
+    assert arrivals["MYS-HUB"] == 1
+    assert arrivals["BLR-SC"] == 1
+    assert arrivals["ORG-01"] == 0          # checkpoints with no arrivals are listed too
     assert len(stats["recent_scans"]) == 2
+
+
+def test_dashboard_stats_counts_awaiting_parcels(client):
+    _create_parcel(client, tag_uid="04A3B2C1")
+    _create_parcel(client, tag_uid="04A3B2C2")
+    _scan(client, tag_uid="04A3B2C1")
+
+    stats = client.get("/api/dashboard/stats").get_json()
+    assert stats["total_parcels"] == 2
+    assert stats["awaiting_first_scan"] == 1
 
 
 # ---------------------------------------------------------------------------
@@ -286,7 +272,7 @@ def test_dashboard_page_renders(client):
     response = client.get("/")
     assert response.status_code == 200
     assert b"Dashboard" in response.data
-    assert b"Recent scans" in response.data
+    assert b"Recent checkpoint arrivals" in response.data
 
 
 def test_parcels_page_renders_with_results(client):
@@ -294,6 +280,17 @@ def test_parcels_page_renders_with_results(client):
     response = client.get("/parcels?search=ananya")
     assert response.status_code == 200
     assert b"Ananya Rao" in response.data
+
+
+def test_parcels_page_awaiting_filter(client):
+    scanned = _create_parcel(client, tag_uid="04A3B2C1", recipient_name="Ananya Rao")
+    _create_parcel(client, tag_uid="04A3B2C2", recipient_name="Rahul Mehta")
+    _scan(client, tag_uid=scanned["tag_uid"])
+
+    response = client.get("/parcels?awaiting=1")
+    assert response.status_code == 200
+    assert b"Rahul Mehta" in response.data
+    assert b"Ananya Rao" not in response.data
 
 
 def test_register_parcel_page_renders(client):
@@ -333,7 +330,7 @@ def test_parcel_detail_page_shows_timeline(client):
     response = client.get(f"/parcels/{parcel['tracking_number']}")
     assert response.status_code == 200
     assert b"Mysuru Distribution Hub" in response.data
-    assert b"Tracking timeline" in response.data
+    assert b"Checkpoints reached" in response.data
 
 
 def test_parcel_detail_404_renders_error_page(client):
@@ -350,7 +347,7 @@ def test_record_scan_via_web_form(client):
     assert response.headers["Location"].endswith(f"/parcels/{parcel['tracking_number']}")
 
     body = client.get(f"/api/parcels/{parcel['tracking_number']}").get_json()
-    assert body["parcel"]["status"] == "in_transit"
+    assert body["parcel"]["last_checkpoint_code"] == "BLR-SC"
     assert body["scans"][0]["device_id"] == "web-console"
 
 
@@ -376,7 +373,7 @@ def test_bulk_delete_parcels_via_web_form(client):
 
     response = client.post("/parcels/bulk-delete", data={
         "tracking_numbers": [first["tracking_number"], second["tracking_number"]],
-        "status": "registered",
+        "awaiting": "",
     })
     assert response.status_code == 302
 
@@ -387,7 +384,7 @@ def test_bulk_delete_parcels_via_web_form(client):
 
 def test_bulk_delete_without_selection_is_a_noop(client):
     parcel = _create_parcel(client)
-    response = client.post("/parcels/bulk-delete", data={"status": ""})
+    response = client.post("/parcels/bulk-delete", data={"awaiting": ""})
     assert response.status_code == 302
     assert client.get(f"/api/parcels/{parcel['tracking_number']}").status_code == 200
 

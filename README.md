@@ -2,7 +2,7 @@
 
 An end-to-end parcel tracking system built around passive RFID tags: **ESP32 + MFRC522
 scanners** read tag UIDs at checkpoints and stream them to a **Flask + SQLite backend**,
-which advances each parcel's status and powers a **live web dashboard**.
+which registers that the product reached that checkpoint and powers a **live web dashboard**.
 
 ```
  ┌────────────────┐   Wi-Fi / HTTP POST    ┌──────────────────────┐        ┌──────────────┐
@@ -18,13 +18,13 @@ which advances each parcel's status and powers a **live web dashboard**.
 
 - **Parcel registry** — attach an RFID tag UID to a recipient/destination; tracking numbers are
   generated automatically (`RPT-YYYYMMDD-XXXX`).
-- **Checkpoint scanning** — every tag read is stored with device, checkpoint, signal strength
-  and timestamp; parcel status advances automatically
-  (`registered → in_transit → out_for_delivery → delivered`) and never regresses.
-- **Live dashboard** — KPI cards, status breakdown, 7-day scan activity chart and a recent-scans
-  feed that auto-refreshes every 10 seconds; stale shipments are flagged.
-- **Parcel timeline** — per-parcel scan history, journey progress and one-click scan simulation
-  from the web console (handy without hardware).
+- **Checkpoint arrivals** — every tag read is stored with device, checkpoint, signal strength
+  and timestamp. That record — *product X reached checkpoint Y at time T* — is the core of the
+  system; no statuses to manage.
+- **Live dashboard** — KPI cards, arrivals-by-checkpoint bars, 7-day scan activity and a
+  recent-arrivals feed that auto-refreshes every 10 seconds.
+- **Parcel timeline** — per-parcel list of checkpoints reached (with time, device and signal),
+  latest arrival highlighted, plus one-click arrival simulation from the web console.
 - **Parcel removal** — delete a single parcel straight from the list or its detail page, or tick
   several rows and bulk-delete them in one action (scan history is removed with the parcel).
 - **Scanner-friendly REST API** — JSON in/out, meaningful status codes, optional shared
@@ -108,7 +108,7 @@ curl -X POST http://localhost:5000/api/scans \
   -d '{"tag_uid":"04:A3:B2:C1","device_id":"ESP32-HUB-01","location_code":"MYS-HUB","rssi":-61}'
 ```
 
-Responses: `201` on success (includes the scan, updated parcel and whether the status changed),
+Responses: `201` on success (contains the recorded arrival and the refreshed parcel),
 `404 unknown_tag` when the UID has no parcel, `422 unknown_location` for an unknown checkpoint,
 `401` when `SCANNER_API_KEY` is configured and the `X-API-Key` header is missing/wrong.
 
@@ -164,21 +164,19 @@ All settings are environment variables (see `backend/config.py`):
 | --- | --- | --- |
 | `RFID_DATABASE` | `database/tracking.db` | SQLite file path |
 | `SCANNER_API_KEY` | *(unset — open)* | Shared secret required from scanners |
-| `STALE_AFTER_HOURS` | `48` | Age after which an in-transit parcel is flagged stale |
 | `SECRET_KEY` | dev value | Flask session signing (set in production) |
 | `PER_PAGE_DEFAULT` | `20` | Page size for parcel lists |
 
 ## Data model
 
-- **locations** — checkpoints with a unique `code` and a `stage`
-  (`origin`, `transit`, `out_for_delivery`, `delivered`) that maps scans to parcel statuses.
-- **parcels** — tracking number, unique tag UID, recipient, destination, current `status`,
-  origin checkpoint, timestamps.
+- **locations** — checkpoints (unique `code`, `name`, description) where scanners are installed.
+- **parcels** — a product with a tracking number, unique tag UID, recipient, destination and the
+  checkpoint where it was tagged.
 - **scans** — one row per tag read: parcel, checkpoint, device id, UID, RSSI, UTC timestamp.
+  This table *is* the tracking history: which checkpoints each product reached, and when.
 
-Add your own checkpoints with plain SQL (`INSERT INTO locations ...`) — scans at a location
-with stage `transit` mark parcels in transit, `out_for_delivery` marks them out for delivery,
-and `delivered` completes the journey.
+Add your own checkpoints with plain SQL (`INSERT INTO locations (code, name, description) ...`)
+and configure scanners with the new code — every read there is recorded like any other.
 
 ## Documentation
 

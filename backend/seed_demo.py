@@ -1,9 +1,8 @@
 """Demo dataset used by ``flask seed-demo``.
 
-Creates a realistic mix of parcels — registered, in transit (including one
-stale shipment), out for delivery and delivered — with scan histories spread
-over the last week so the dashboard charts have something to show. Re-running
-the command refreshes the same demo parcels in place.
+Creates ten realistic demo products whose tags were read at various
+checkpoints over the last week, so the dashboard charts have something to
+show. Re-running the command refreshes the same demo parcels in place.
 """
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ _DEVICE_BY_LOCATION = {
     "DLV-01": "ESP32-DLV-01",
 }
 
-# Each journey is a list of (location_code, hours_ago) tuples, oldest first.
+# Each "checkpoints" list is (location_code, hours_ago) tuples, oldest first.
 DEMO_PARCELS = [
     {
         "tag_uid": "04A1B2C3",
@@ -32,7 +31,7 @@ DEMO_PARCELS = [
         "destination": "Indiranagar, Bengaluru 560038",
         "notes": "Fragile — keep upright.",
         "created_hours_ago": 72,
-        "journey": [("ORG-01", 70), ("MYS-HUB", 60), ("BLR-SC", 30), ("OFD-01", 4)],
+        "checkpoints": [("ORG-01", 70), ("MYS-HUB", 60), ("BLR-SC", 30), ("OFD-01", 4)],
     },
     {
         "tag_uid": "04D5E6F7",
@@ -40,7 +39,7 @@ DEMO_PARCELS = [
         "recipient_phone": "+91 98200 44556",
         "destination": "Bandra West, Mumbai 400050",
         "created_hours_ago": 124,
-        "journey": [("ORG-01", 120), ("MYS-HUB", 110), ("BLR-SC", 96), ("HYD-HUB", 78)],
+        "checkpoints": [("ORG-01", 120), ("MYS-HUB", 110), ("BLR-SC", 96), ("HYD-HUB", 78)],
     },
     {
         "tag_uid": "04A9B0C1",
@@ -48,7 +47,7 @@ DEMO_PARCELS = [
         "recipient_phone": "+91 98470 77889",
         "destination": "Kakkanad, Kochi 682030",
         "created_hours_ago": 54,
-        "journey": [("ORG-01", 52), ("MYS-HUB", 47), ("BLR-SC", 26), ("DLV-01", 10)],
+        "checkpoints": [("ORG-01", 52), ("MYS-HUB", 47), ("BLR-SC", 26), ("DLV-01", 10)],
     },
     {
         "tag_uid": "04E3F4A5",
@@ -57,7 +56,7 @@ DEMO_PARCELS = [
         "destination": "Hauz Khas, New Delhi 110016",
         "notes": "Signature required on delivery.",
         "created_hours_ago": 28,
-        "journey": [("ORG-01", 26), ("MYS-HUB", 20), ("BLR-SC", 12), ("HYD-HUB", 2)],
+        "checkpoints": [("ORG-01", 26), ("MYS-HUB", 20), ("BLR-SC", 12), ("HYD-HUB", 2)],
     },
     {
         "tag_uid": "04C7D8E9",
@@ -65,7 +64,7 @@ DEMO_PARCELS = [
         "recipient_phone": "+91 94440 55667",
         "destination": "Adyar, Chennai 600020",
         "created_hours_ago": 10,
-        "journey": [("ORG-01", 9), ("MYS-HUB", 3)],
+        "checkpoints": [("ORG-01", 9), ("MYS-HUB", 3)],
     },
     {
         "tag_uid": "0411A2B3",
@@ -73,7 +72,7 @@ DEMO_PARCELS = [
         "recipient_phone": "+91 99490 66778",
         "destination": "Jubilee Hills, Hyderabad 500033",
         "created_hours_ago": 6,
-        "journey": [("ORG-01", 5)],
+        "checkpoints": [("ORG-01", 5)],
     },
     {
         "tag_uid": "0422C3D4",
@@ -81,7 +80,7 @@ DEMO_PARCELS = [
         "recipient_phone": "+91 98220 77889",
         "destination": "Kothrud, Pune 411038",
         "created_hours_ago": 2,
-        "journey": [],
+        "checkpoints": [],
     },
     {
         "tag_uid": "0433D4E5",
@@ -89,7 +88,7 @@ DEMO_PARCELS = [
         "recipient_phone": "+91 98250 88990",
         "destination": "Satellite, Ahmedabad 380015",
         "created_hours_ago": 98,
-        "journey": [("ORG-01", 96), ("MYS-HUB", 88), ("BLR-SC", 60), ("HYD-HUB", 34),
+        "checkpoints": [("ORG-01", 96), ("MYS-HUB", 88), ("BLR-SC", 60), ("HYD-HUB", 34),
                     ("DLV-01", 20)],
     },
     {
@@ -98,7 +97,7 @@ DEMO_PARCELS = [
         "recipient_phone": "+91 98450 99001",
         "destination": "Kadri, Mangaluru 575002",
         "created_hours_ago": 46,
-        "journey": [("ORG-01", 44), ("MYS-HUB", 40), ("OFD-01", 31), ("DLV-01", 30)],
+        "checkpoints": [("ORG-01", 44), ("MYS-HUB", 40), ("OFD-01", 31), ("DLV-01", 30)],
     },
     {
         "tag_uid": "0455F607",
@@ -107,7 +106,7 @@ DEMO_PARCELS = [
         "destination": "Malviya Nagar, Jaipur 302017",
         "notes": "Contains lithium battery — do not fly.",
         "created_hours_ago": 20,
-        "journey": [("ORG-01", 18), ("MYS-HUB", 14), ("BLR-SC", 6)],
+        "checkpoints": [("ORG-01", 18), ("MYS-HUB", 14), ("BLR-SC", 6)],
     },
 ]
 
@@ -134,10 +133,10 @@ def seed_demo(conn) -> dict:
             summary["parcels_refreshed"] += 1
 
         created_at = to_db_timestamp(now - timedelta(hours=spec.get("created_hours_ago", 24)))
-        execute(conn, "UPDATE parcels SET status = 'registered', created_at = ?, updated_at = ? "
-                      "WHERE id = ?", (created_at, created_at, parcel["id"]))
+        execute(conn, "UPDATE parcels SET created_at = ? WHERE id = ?",
+                (created_at, parcel["id"]))
 
-        for step, (location_code, hours_ago) in enumerate(spec["journey"]):
+        for step, (location_code, hours_ago) in enumerate(spec["checkpoints"]):
             record_scan(
                 conn,
                 tag_uid=spec["tag_uid"],

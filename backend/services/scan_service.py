@@ -1,4 +1,9 @@
-"""Scan ingestion, status transitions and dashboard analytics."""
+"""Checkpoint arrivals: scan ingestion and dashboard analytics.
+
+Every tag read is one arrival: "parcel X reached checkpoint Y at time T,
+read by device D". There are no parcel statuses — the scan history is the
+single source of truth for where a product has been.
+"""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -6,25 +11,16 @@ from datetime import timedelta
 from backend.database import execute, query_all, query_one
 from backend.rfid_handler import is_valid_uid, normalize_uid
 from backend.services.parcel_service import (
-    STATUSES,
-    STATUS_RANK,
     get_location_by_code,
+    get_parcel,
     get_parcel_by_tag,
 )
 from backend.utils import to_db_timestamp, utc_now
 
-# Which parcel status a checkpoint scan at each location stage produces.
-STAGE_STATUS = {
-    "origin": "registered",
-    "transit": "in_transit",
-    "out_for_delivery": "out_for_delivery",
-    "delivered": "delivered",
-}
-
 _SCAN_SELECT = """
     SELECT s.*,
-           p.tracking_number, p.recipient_name, p.destination, p.status,
-           l.name AS location_name, l.code AS location_code, l.stage AS stage
+           p.tracking_number, p.recipient_name, p.destination,
+           l.name AS location_name, l.code AS location_code
     FROM scans s
     JOIN parcels p ON p.id = s.parcel_id
     LEFT JOIN locations l ON l.id = s.location_id
@@ -58,16 +54,6 @@ class UnknownLocationError(ScanError):
         self.location_code = code
 
 
-def next_status(current_status: str, stage) -> str:
-    """A scan can only move a parcel forward (or recover it from ``exception``)."""
-    candidate = STAGE_STATUS.get(stage or "")
-    if candidate is None:
-        return current_status
-    if STATUS_RANK[candidate] > STATUS_RANK.get(current_status, -1):
-        return candidate
-    return current_status
-
-
 def _coerce_rssi(value):
     if value in (None, ""):
         return None
@@ -83,9 +69,9 @@ def _coerce_rssi(value):
 
 def record_scan(conn, *, tag_uid, device_id=None, location_code=None,
                 rssi=None, scanned_at=None) -> dict:
-    """Persist one tag read and advance the parcel's status if appropriate.
+    """Register that a product reached a checkpoint.
 
-    Returns ``{"scan", "parcel", "status_changed", "previous_status", "new_status"}``.
+    Returns ``{"scan": <arrival row>, "parcel": <refreshed parcel>}``.
     """
     uid = normalize_uid(tag_uid)
     if not is_valid_uid(uid):
@@ -115,25 +101,9 @@ def record_scan(conn, *, tag_uid, device_id=None, location_code=None,
          _coerce_rssi(rssi), stamp),
     )
 
-    previous = parcel["status"]
-    new_status = next_status(previous, location["stage"] if location else None)
-    if new_status != previous:
-        execute(conn, "UPDATE parcels SET status = ?, updated_at = ? WHERE id = ?",
-                (new_status, stamp, parcel["id"]))
-
-    updated_parcel = {
-        **parcel,
-        "status": new_status,
-        "updated_at": stamp if new_status != previous else parcel["updated_at"],
-        "scan_count": parcel.get("scan_count", 0) + 1,
-        "last_scan_at": stamp,
-    }
     return {
         "scan": get_scan(conn, cursor.lastrowid),
-        "parcel": updated_parcel,
-        "status_changed": new_status != previous,
-        "previous_status": previous,
-        "new_status": new_status,
+        "parcel": get_parcel(conn, parcel["tracking_number"]),
     }
 
 
@@ -153,7 +123,7 @@ def recent_scans(conn, limit: int = 10) -> list:
 # ---------------------------------------------------------------------------
 
 def activity_series(conn, days: int = 7) -> list:
-    """Scan counts per UTC day for the last ``days`` days (zero-filled)."""
+    """Arrival counts per UTC day for the last ``days`` days (zero-filled)."""
     days = max(1, min(int(days or 7), 90))
     start = utc_now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
     rows = query_all(
@@ -176,50 +146,50 @@ def activity_series(conn, days: int = 7) -> list:
     return series
 
 
-def dashboard_stats(conn, days: int = 7, stale_hours: int = 48) -> dict:
+def arrivals_by_checkpoint(conn) -> list:
+    """Arrival count per checkpoint (including checkpoints with none yet)."""
+    rows = query_all(
+        conn,
+        """SELECT l.code AS code, l.name AS name, COUNT(s.id) AS count
+           FROM locations l
+           LEFT JOIN scans s ON s.location_id = l.id
+           GROUP BY l.id, l.code, l.name
+           ORDER BY count DESC, l.id ASC""",
+    )
+    peak = max((row["count"] for row in rows), default=0)
+    return [
+        {
+            "code": row["code"],
+            "name": row["name"],
+            "count": row["count"],
+            "pct": round(row["count"] / peak * 100, 1) if peak else 0.0,
+        }
+        for row in rows
+    ]
+
+
+def dashboard_stats(conn, days: int = 7) -> dict:
     """Everything the dashboard needs, in one round of queries."""
     total = query_one(conn, "SELECT COUNT(*) AS n FROM parcels")["n"]
-
-    by_status = {status: 0 for status in STATUSES}
-    for row in query_all(conn, "SELECT status, COUNT(*) AS n FROM parcels GROUP BY status"):
-        by_status[row["status"]] = row["n"]
-
+    checkpoints = query_one(conn, "SELECT COUNT(*) AS n FROM locations")["n"]
     scans_total = query_one(conn, "SELECT COUNT(*) AS n FROM scans")["n"]
     scans_today = query_one(
         conn, "SELECT COUNT(*) AS n FROM scans WHERE date(scanned_at) = date('now')"
     )["n"]
-
-    stale = query_one(
+    awaiting = query_one(
         conn,
         """SELECT COUNT(*) AS n FROM parcels p
-           WHERE p.status IN ('in_transit', 'out_for_delivery')
-             AND COALESCE((SELECT MAX(scanned_at) FROM scans s WHERE s.parcel_id = p.id),
-                          p.created_at) < datetime('now', ?)""",
-        (f"-{int(stale_hours)} hours",),
+           WHERE NOT EXISTS (SELECT 1 FROM scans s WHERE s.parcel_id = p.id)""",
     )["n"]
 
-    avg_row = query_one(
-        conn,
-        """SELECT AVG((julianday(last_scan) - julianday(first_scan)) * 24.0) AS hours
-           FROM (SELECT parcel_id, MIN(scanned_at) AS first_scan, MAX(scanned_at) AS last_scan
-                 FROM scans GROUP BY parcel_id) t
-           JOIN parcels p ON p.id = t.parcel_id
-           WHERE p.status = 'delivered'""",
-    )
-    avg_hours = round(avg_row["hours"], 1) if avg_row and avg_row["hours"] is not None else None
-
-    delivered = by_status.get("delivered", 0)
     return {
         "generated_at": utc_now().replace(microsecond=0).isoformat(),
         "total_parcels": total,
-        "active_parcels": by_status.get("in_transit", 0) + by_status.get("out_for_delivery", 0),
-        "by_status": by_status,
+        "checkpoints": checkpoints,
+        "awaiting_first_scan": awaiting,
         "scans_today": scans_today,
         "scans_total": scans_total,
-        "stale_parcels": stale,
-        "stale_after_hours": int(stale_hours),
-        "delivery_rate": round(delivered / total * 100, 1) if total else 0.0,
-        "avg_delivery_hours": avg_hours,
         "activity": activity_series(conn, days),
+        "arrivals_by_checkpoint": arrivals_by_checkpoint(conn),
         "recent_scans": recent_scans(conn, 8),
     }

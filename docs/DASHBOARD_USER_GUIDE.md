@@ -1,36 +1,27 @@
 # RFID Parcel Tracking — Dashboard & User Guide
 
 This guide explains every option available in the RFID Parcel Tracking web
-application: what each element of the **dashboard** shows, what every button
-and filter on the other pages does, how parcel statuses change, and how to use
-the scanner API. It is written for operators, demonstrators and reviewers — no
-code knowledge is required.
+application. The idea is deliberately simple:
+
+**An RFID tag is attached to a product. When a scanner reads that tag at a
+checkpoint, the system registers that the product reached that checkpoint,
+with the exact time and the scanner that saw it. That is the whole job —
+everything in the app exists to record and show these checkpoint arrivals.**
 
 ---
 
 ## 1. The system at a glance
 
-1. An RFID tag (a small sticker/fob with a unique UID such as `04:A3:B2:C1`)
-   is attached to a parcel when it is registered in the web app.
-2. ESP32 scanner nodes with MFRC522 readers sit at checkpoints (origin
-   warehouse, sorting hubs, delivery depot). When a tagged parcel passes a
-   checkpoint, the scanner reads the UID and sends it to the backend.
-3. The backend stores the scan, moves the parcel to the status that belongs to
-   that checkpoint, and the **dashboard** updates within seconds.
+1. A product (parcel) gets an RFID tag — a small sticker or fob with a unique
+   UID such as `04:A3:B2:C1` — when it is registered in the web app.
+2. ESP32 scanner nodes with MFRC522 readers sit at checkpoints (warehouse,
+   sorting hubs, delivery depot). When a tagged product passes a checkpoint,
+   the scanner reads the UID and sends it to the backend.
+3. The backend stores one arrival record — *product X reached checkpoint Y at
+   time T, read by device D* — and the dashboard updates within seconds.
 
-### 1.1 Parcel statuses
-
-| Status | Badge colour | Meaning | How a parcel gets here |
-| --- | --- | --- | --- |
-| Registered | grey | Tag attached, parcel created, no hub scan yet | Registering the parcel, or a scan at an origin-stage checkpoint |
-| In Transit | amber | Moving between hubs | A scan at any transit checkpoint |
-| Out for Delivery | violet | Handed to the last-mile depot | A scan at an out-for-delivery checkpoint |
-| Delivered | green | Journey complete | A scan at the delivery-confirmation checkpoint |
-| Exception | red | Manually flagged problem (damaged, wrong address…) | Editing the parcel (API) — the next checkpoint scan clears it automatically |
-
-Statuses only move **forward**. A stray scan at a hub can never turn a
-delivered parcel back into "In Transit", and a parcel flagged as "Exception"
-recovers automatically on its next scan.
+There are no delivery statuses to manage: the list of checkpoints a product
+has reached, with timestamps, **is** its tracking information.
 
 ---
 
@@ -58,8 +49,8 @@ automatically on first start.
 | + Register parcel | Opens the registration form (section 6) |
 
 Coloured message banners appear directly below the navigation bar after every
-action (green = success, red = error), e.g. "Parcel RPT-20261202-7F3K
-registered for Ananya Rao."
+action (green = success, red = error), e.g. "Arrival recorded at Mysuru
+Distribution Hub."
 
 ---
 
@@ -72,57 +63,53 @@ refreshes itself **every 10 seconds** — no manual reload needed.
 
 | Element | What it does |
 | --- | --- |
-| Title "Dashboard" | Page heading |
+| Title "Dashboard" | Page heading, with a one-line reminder of what the system does |
 | Live pill (top right) | Shows "Live" on first load, then "Updated hh:mm:ss" after each automatic refresh. If the server cannot be reached it shows "Refresh failed — retrying" and keeps trying |
 
 ### 4.2 KPI cards (top row)
 
 | Card | Big number shows | Small line below shows | Click target |
 | --- | --- | --- | --- |
-| Total parcels | Every registered parcel | "N registered, awaiting first scan" — clicking it opens the parcel list filtered to Registered parcels | Opens the full parcel list |
-| In transit | Parcels currently In Transit + Out for Delivery | "N stale (no scan in 48h)" — in-transit parcels with no checkpoint read for longer than the configured threshold; clicking opens the In Transit list | Opens the parcel list filtered to In Transit |
-| Delivered | Parcels that reached the delivery checkpoint | Delivery rate in percent = delivered parcels divided by all parcels | Opens the parcel list filtered to Delivered |
-| Scans today | Checkpoint reads since midnight UTC | Total scans ever recorded | Not clickable |
+| Total parcels | Every registered product | "products with an RFID tag attached" | Opens the full parcel list |
+| Arrivals today | Checkpoint arrivals since midnight UTC | Total arrivals ever recorded | Not clickable |
+| Checkpoints | Number of scanner locations in the network | "scanner locations in the network" | Not clickable |
+| Awaiting first scan | Products with no checkpoint arrival yet | "no checkpoint arrival recorded yet" | Opens the parcel list filtered to those products |
 
-### 4.3 Status breakdown card
+### 4.3 Arrivals by checkpoint card
 
-- **Stacked bar** — one coloured segment per status; each segment's width is
-  proportional to that status's share of all parcels. Hovering a segment shows
-  a tooltip with the status name and exact count.
-- **Legend** — one entry per status with its count, e.g. "In Transit · 4".
-  **Clicking a legend entry opens the parcel list pre-filtered to that
-  status** — the fastest way to drill into a group.
-- **Average delivery time** — for delivered parcels, the average number of
-  hours between their first and last scan. Shown as "—" when nothing has been
-  delivered yet.
+One horizontal bar per checkpoint, longest bar first:
+
+- The **bar length** is proportional to that checkpoint's share of arrivals
+  (scaled against the busiest checkpoint).
+- The **number on the right** is the exact arrival count for that checkpoint.
+- Checkpoints with no arrivals yet are listed too, with a count of 0 — useful
+  for spotting a scanner that is offline or misconfigured.
+- The card re-renders on every automatic refresh.
 
 ### 4.4 Scan activity card
 
-- A bar chart of **scan counts per day for the last 7 days** (UTC days).
-- The number above each bar is that day's scan count; the weekday label sits
-  below it. Bars are scaled against the busiest day of the week, so the
-  tallest bar always fills the chart.
-- Days without any scans show a zero and a minimal bar, which makes quiet
+- A bar chart of **arrival counts per day for the last 7 days** (UTC days).
+- The number above each bar is that day's arrival count; the weekday label
+  sits below it. Bars are scaled against the busiest day of the week.
+- Days without arrivals show a zero and a minimal bar, which makes quiet
   periods immediately visible.
-- The chart re-renders on every automatic refresh.
 
-### 4.5 Recent scans card
+### 4.5 Recent checkpoint arrivals card
 
-A table of the **8 most recent checkpoint reads**, newest first, refreshed
+A table of the **8 most recent tag reads**, newest first, refreshed
 automatically:
 
 | Column | Meaning |
 | --- | --- |
 | Time | Exact UTC timestamp plus a relative age such as "3h ago" |
-| Tracking | Tracking number — click it to open that parcel's detail page |
-| Recipient | Name of the person the parcel is addressed to |
+| Tracking | Tracking number — click it to open that product's detail page |
+| Recipient | Name of the person the product is addressed to |
 | Checkpoint | Name of the location where the tag was read |
 | Device | ID of the scanner that sent the read (e.g. `ESP32-HUB-01`, `web-console`, `simulator`) |
-| Status | The parcel's status after that scan |
 
 The **"View all parcels →"** button above the table opens the full parcel
-list. If the table shows the empty-state message, no scans have been recorded
-yet — record one from a parcel page or connect a scanner.
+list. If the table shows the empty-state message, no tag has been scanned yet
+— record an arrival from a parcel page or connect a scanner.
 
 ---
 
@@ -138,7 +125,7 @@ active) and the **+ Register parcel** button.
 | Control | Behaviour |
 | --- | --- |
 | Search box | Free-text search across tracking number, recipient name, destination and tag UID. UIDs match in any format — `04a3b2c1`, `04:A3:B2:C1` and `0x04 0xA3…` all find the same parcel |
-| Status dropdown | Restricts the list to one status: All statuses, Registered, In Transit, Out for Delivery, Delivered, Exception |
+| "Awaiting first scan only" checkbox | Restricts the list to products that have not reached any checkpoint yet |
 | Apply | Runs the search/filter |
 | Clear | Appears only when a search or filter is active; resets the list |
 
@@ -151,8 +138,9 @@ active) and the **+ Register parcel** button.
 | Recipient | Name plus phone number when provided |
 | Destination | Delivery address / city |
 | Tag UID | Canonical UID of the attached RFID tag, formatted with colons |
-| Status | Current status badge |
-| Last scan | Relative time of the most recent checkpoint read, or "—" for never-scanned parcels |
+| Arrivals | How many checkpoints this product has reached so far |
+| Last checkpoint | Name of the most recent checkpoint it was scanned at, or "—" if never scanned |
+| Last seen | Relative time of the most recent arrival, or "—" if never scanned |
 | Actions | **View** opens the detail page; **Delete** removes that single parcel (with confirmation) |
 
 When more parcels exist than one page holds, pagination controls
@@ -160,7 +148,7 @@ When more parcels exist than one page holds, pagination controls
 
 ### 5.4 Removing parcels — three options
 
-Deletion is **permanent** and also removes the parcel's scan history. A
+Deletion is **permanent** and also removes the parcel's arrival history. A
 confirmation dialog protects every option.
 
 **Option A — delete a single parcel from the list.** Click the red **Delete**
@@ -171,19 +159,19 @@ button on the parcel's row and confirm.
 1. Tick the checkbox of each parcel to remove — or tick the checkbox in the
    table header to select the whole page at once.
 2. A red bulk bar appears above the table: "N selected" with three controls:
-   **Delete selected**, **Clear selection**, and a reminder that scan history
-   is removed too.
+   **Delete selected**, **Clear selection**, and a reminder that the arrival
+   history is removed too.
 3. Click **Delete selected**, confirm the dialog, and all ticked parcels are
-   deleted in one request. The page reloads with your search/status filters
-   preserved and a green banner reporting how many parcels were removed.
+   deleted in one request. The page reloads with your search/filter preserved
+   and a green banner reporting how many parcels were removed.
 
 **Option C — delete from the detail page.** Open the parcel and use
 **Delete parcel** in the right-hand action panel (section 7.4).
 
-**Recipe: remove all registered parcels.** On the Parcels page choose
-*Registered* in the status dropdown and click **Apply**, tick the header
-checkbox to select every listed parcel, then **Delete selected** and confirm.
-Repeat for any further pages if the list is long.
+**Recipe: remove every product awaiting its first scan.** On the Parcels page
+tick *Awaiting first scan only* and click **Apply**, tick the header checkbox
+to select every listed parcel, then **Delete selected** and confirm. Repeat
+for any further pages if the list is long.
 
 Programmatic alternative: `DELETE /api/parcels/<tracking_number>` (section 9).
 
@@ -191,13 +179,12 @@ Programmatic alternative: `DELETE /api/parcels/<tracking_number>` (section 9).
 
 ## 6. Register parcel page (`/parcels/new`)
 
-Creates a tracking record and binds an RFID tag to it. The new parcel always
-starts in **Registered** status.
+Creates the product record and binds an RFID tag to it.
 
 | Field | Required | Rules and accepted values |
 | --- | --- | --- |
 | RFID tag UID | Yes | Any common UID format is accepted and normalised to uppercase hex — `04:A3:B2:C1`, `04a3b2c1`, `0x04 0xA3 0xB2 0xC1`. A UID already attached to another parcel is rejected |
-| Origin checkpoint | No | Checkpoint where the parcel is tagged; defaults to the origin warehouse |
+| Origin checkpoint | No | Checkpoint where the product is tagged; defaults to the first checkpoint (origin warehouse) |
 | Recipient name | Yes | 2–120 characters |
 | Recipient phone | No | Digits with optional +, spaces, dashes or brackets, e.g. `+91 98450 12345` |
 | Destination | Yes | 2–200 characters |
@@ -214,7 +201,9 @@ number (`RPT-YYYYMMDD-XXXX`).
 
 ### 7.1 Header
 
-Tracking number (large, monospace), current **status badge**, and a one-line
+Tracking number (large, monospace) and a pill that summarises progress at a
+glance: **"Last checkpoint: Mysuru Distribution Hub"** or **"Awaiting first
+scan"** for products that have not been scanned yet. Below it a one-line
 summary "Recipient · Destination".
 
 ### 7.2 Information grid
@@ -223,74 +212,71 @@ summary "Recipient · Destination".
 | --- | --- |
 | Tag UID | UID of the attached RFID tag, colon-formatted |
 | Phone | Recipient phone number, if provided |
-| Origin | Checkpoint where the parcel was registered |
+| Tagged at | Checkpoint where the product was registered |
 | Registered | Creation timestamp (UTC) |
-| Last update | Timestamp of the latest status change |
-| Scans | Total number of checkpoint reads recorded |
+| Last checkpoint | Most recent checkpoint the product reached |
+| Arrivals | Total number of checkpoint arrivals recorded |
 
 If notes were entered during registration they appear in an indigo callout
 below the grid.
 
-### 7.3 Record scan at checkpoint
+### 7.3 Record arrival at checkpoint
 
-A dropdown listing every known checkpoint plus a **Scan** button. This
-simulates a physical scanner reading the parcel's tag at the chosen
-checkpoint — ideal for demos without hardware. The scan is stored with device
-ID `web-console`, the timeline gains a new entry, and the status advances if
-the checkpoint is further along the journey (a green banner reports the
-change, e.g. "Status → In Transit").
+A dropdown listing every known checkpoint plus a **Record** button. This
+simulates a physical scanner reading the product's tag at the chosen
+checkpoint — ideal for demos without hardware. The arrival is stored with
+device ID `web-console`, the timeline gains a new entry and a green banner
+confirms "Arrival recorded at …".
 
 ### 7.4 Delete parcel
 
-Red button below the scan form. After the confirmation dialog the parcel and
-its entire scan history are removed and you are returned to the parcel list
+Red button below the record form. After the confirmation dialog the parcel and
+its entire arrival history are removed and you are returned to the parcel list
 with a confirmation banner.
 
-### 7.5 Tracking timeline
+### 7.5 Checkpoints reached (timeline)
 
-Chronological (oldest at top) list of every scan:
+Chronological list (oldest at top, newest at the bottom) of every arrival:
 
-- The **dot colour** reflects the checkpoint stage: grey = origin, amber =
-  transit, violet = out for delivery, green = delivered.
+- The **latest entry is highlighted** with a green dot and a "latest" pill.
 - Each entry shows the checkpoint name and code, the exact UTC time and
   relative age, the scanner device ID and the Wi-Fi signal strength (RSSI)
   reported by the device.
 
-An empty timeline ("No scans yet…") means the parcel is registered but has
+An empty timeline ("No arrivals yet…") means the product is registered but has
 not passed any checkpoint.
 
-### 7.6 Journey progress
+### 7.6 Arrival summary
 
-Four steps — Registered at origin, In transit, Out for delivery, Delivered —
-with done steps filled green and the current step ringed in indigo, so the
-parcel's position in the delivery pipeline is visible at a glance.
+Compact statistics next to the timeline: **First arrival**, **Latest
+arrival**, **Distinct checkpoints** reached, and **Total arrivals**.
 
 ### 7.7 Scanner payload example
 
-A ready-to-copy `curl` command showing exactly what an ESP32 scanner sends
-for this tag. Replace `<server>` with the backend host name or IP address and
+A ready-to-copy `curl` command showing exactly what an ESP32 scanner sends for
+this tag. Replace `<server>` with the backend host name or IP address and
 `MYS-HUB` with the checkpoint code of the scanner you are configuring.
 
 ---
 
-## 8. Checkpoints and status mapping
+## 8. Checkpoints
 
-Each checkpoint has a **stage**; the stage decides which status a scan there
-produces:
+Checkpoints are the places scanners are installed. Each has a unique code that
+scanners must send with every read:
 
-| Code | Name | Stage | A scan here sets the parcel to |
-| --- | --- | --- | --- |
-| ORG-01 | Origin Warehouse — Mysuru | origin | Registered (no change if already moving) |
-| MYS-HUB | Mysuru Distribution Hub | transit | In Transit |
-| BLR-SC | Bengaluru Sorting Center | transit | In Transit |
-| HYD-HUB | Hyderabad Regional Hub | transit | In Transit |
-| OFD-01 | Out for Delivery — Local Depot | out_for_delivery | Out for Delivery |
-| DLV-01 | Delivery Confirmation Point | delivered | Delivered |
+| Code | Name | Description |
+| --- | --- | --- |
+| ORG-01 | Origin Warehouse — Mysuru | Products are tagged and dispatched from here |
+| MYS-HUB | Mysuru Distribution Hub | City-level sorting hub |
+| BLR-SC | Bengaluru Sorting Center | Regional sorting center |
+| HYD-HUB | Hyderabad Regional Hub | Regional hub for northbound freight |
+| OFD-01 | Local Delivery Depot | Last-mile delivery depot |
+| DLV-01 | Delivery Point | Final handover point |
 
 To add a checkpoint, insert a row into the `locations` table (any SQLite
-client) with a unique `code`, a `name` and one of the four stages, then
-configure scanners with that code. Unknown codes are rejected by the API with
-HTTP 422 until the checkpoint exists.
+client) with a unique `code` and a `name`, then configure scanners with that
+code. Unknown codes are rejected by the API with HTTP 422 until the checkpoint
+exists.
 
 ---
 
@@ -298,15 +284,15 @@ HTTP 422 until the checkpoint exists.
 
 | Method and path | Purpose |
 | --- | --- |
-| POST /api/scans | Ingest one tag read (used by ESP32 scanners) |
-| GET /api/scans?limit=20 | Most recent scans, newest first |
-| POST /api/scans/simulate | Record a scan for a known parcel by tracking number or tag UID |
-| GET /api/locations | List of checkpoints with code, name and stage |
-| GET /api/parcels | List parcels; filters `status`, `search`, `page`, `per_page` |
+| POST /api/scans | Register one checkpoint arrival (used by ESP32 scanners) |
+| GET /api/scans?limit=20 | Most recent arrivals, newest first |
+| POST /api/scans/simulate | Register an arrival for a known parcel by tracking number or tag UID |
+| GET /api/locations | List of checkpoints with code and name |
+| GET /api/parcels | List parcels; filters `search`, `awaiting`, `page`, `per_page` |
 | POST /api/parcels | Register a new parcel |
-| GET /api/parcels/«tracking» | Parcel details including its full scan timeline |
-| PATCH /api/parcels/«tracking» | Update recipient, phone, destination, notes or status |
-| DELETE /api/parcels/«tracking» | Remove a parcel and its scans |
+| GET /api/parcels/«tracking» | Parcel details including its full arrival timeline |
+| PATCH /api/parcels/«tracking» | Update recipient, phone, destination, notes or origin checkpoint |
+| DELETE /api/parcels/«tracking» | Remove a parcel and its arrivals |
 | GET /api/dashboard/stats | All dashboard metrics as one JSON document |
 
 Scanner request example:
@@ -321,7 +307,7 @@ Response codes you will meet in practice:
 
 | Code | Meaning |
 | --- | --- |
-| 201 | Scan accepted; the reply contains the scan, the updated parcel and whether the status changed |
+| 201 | Arrival recorded; the reply contains the new arrival row and the refreshed parcel |
 | 400 | Malformed JSON, missing tag UID, or invalid timestamp |
 | 401 | The backend has SCANNER_API_KEY set and the X-API-Key header is missing or wrong |
 | 404 | unknown_tag — no parcel is registered to that UID |
@@ -340,8 +326,8 @@ GPIO 26. All settings live in the configuration block at the top of
 | Behaviour | Detail |
 | --- | --- |
 | Tag debounce | The same UID resting on the reader is reported at most once every 4 seconds |
-| Accepted scan | Green LED blinks twice; the read is stored and shown on the dashboard |
-| Rejected scan | Red LED blinks three times — unknown tag (404), unknown checkpoint (422), auth failure (401) or network error |
+| Accepted arrival | Green LED blinks twice; the arrival is stored and shown on the dashboard |
+| Rejected arrival | Red LED blinks three times — unknown tag (404), unknown checkpoint (422), auth failure (401) or network error |
 | Retry policy | Up to 3 attempts with increasing delay for transient failures; 404/422 are not retried because repeating them cannot succeed |
 | Wi-Fi | Automatic connection at boot and automatic reconnect whenever the link drops |
 | Security | If SCANNER_API_KEY is configured on the server, set the same value in API_KEY in the sketch |
@@ -354,7 +340,6 @@ GPIO 26. All settings live in the configuration block at the top of
 | --- | --- | --- |
 | RFID_DATABASE | database/tracking.db | Path of the SQLite database file |
 | SCANNER_API_KEY | not set | When set, every scan POST must include the matching X-API-Key header |
-| STALE_AFTER_HOURS | 48 | Age after which an in-transit parcel without scans counts as stale |
 | SECRET_KEY | dev value | Flask session signing key — set a real value in production |
 | PER_PAGE_DEFAULT | 20 | Rows per page on the Parcels list |
 
@@ -367,7 +352,7 @@ python -m pytest -q
 ```
 
 The suite covers the database schema and constraints, parcel validation,
-status-transition rules, every REST endpoint, the scanner authentication, the
+arrival recording, every REST endpoint, the scanner authentication, the
 bulk-delete flow and all server-rendered pages. Each test runs against a fresh
 temporary database.
 
@@ -385,15 +370,15 @@ with GET /api/locations.
 
 **The dashboard numbers do not change.** The page refreshes every 10 seconds;
 also confirm the browser can reach the server (the live pill shows "Refresh
-failed — retrying" otherwise). Note that "Scans today" counts UTC days.
+failed — retrying" otherwise). Note that "Arrivals today" counts UTC days.
 
-**A parcel is stuck on "Registered".** It simply has not passed a checkpoint
-yet. Record a scan from its detail page or wait for a scanner read at a
-transit-stage checkpoint.
+**Where do I see which checkpoints a product reached?** Open the product from
+the Parcels list — the "Checkpoints reached" timeline lists every arrival with
+its checkpoint, time and scanner, newest entry highlighted.
 
-**What does "stale" mean?** An In Transit / Out for Delivery parcel whose last
-scan (or registration, if never scanned) is older than STALE_AFTER_HOURS. It
-is a visual warning only — the status itself is not changed automatically.
+**A product shows "Awaiting first scan".** It is registered but no scanner has
+read its tag yet. Record an arrival from its detail page, or wait for it to
+pass a checkpoint.
 
 **All timestamps look a few hours off.** Times are stored and displayed in
 UTC. The relative ages ("3h ago") are always correct regardless of timezone.
@@ -411,7 +396,7 @@ you want gone, tick the header checkbox and use **Delete selected** (section
 ## 14. Project structure
 
 ```
-backend/            Flask app, config, services (parcels, scans), REST routes
+backend/            Flask app, config, services (parcels, arrivals), REST routes
 database/           schema.sql (tables + default checkpoints), tracking.db
 esp32_firmware/     ESP32 + MFRC522 scanner sketch
 frontend/           templates, stylesheet and JavaScript for the web UI

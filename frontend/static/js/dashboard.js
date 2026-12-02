@@ -1,22 +1,13 @@
 /* RFID Parcel Tracking — live dashboard.
  *
  * The dashboard is server-rendered on first load; this script then polls
- * /api/dashboard/stats every 10 seconds and re-renders the KPIs, status bar,
- * activity chart and recent-scans table in place.
+ * /api/dashboard/stats every 10 seconds and re-renders the KPI cards,
+ * checkpoint bars, activity chart and recent-arrivals table in place.
  */
 (function () {
   'use strict';
 
   var REFRESH_MS = 10000;
-
-  var STATUS_LABELS = {
-    registered: 'Registered',
-    in_transit: 'In Transit',
-    out_for_delivery: 'Out for Delivery',
-    delivered: 'Delivered',
-    exception: 'Exception'
-  };
-  var STATUS_ORDER = ['registered', 'in_transit', 'out_for_delivery', 'delivered', 'exception'];
 
   function byId(id) { return document.getElementById(id); }
 
@@ -64,36 +55,30 @@
   }
 
   function renderKpis(stats) {
-    var byStatus = stats.by_status || {};
     setText('stat-total', stats.total_parcels);
-    setText('foot-registered', byStatus.registered || 0);
-    setText('stat-active', stats.active_parcels);
-    setText('stat-stale', stats.stale_parcels);
-    setText('stat-delivered', byStatus.delivered || 0);
-    setText('stat-rate', stats.delivery_rate);
     setText('stat-today', stats.scans_today);
-    setText('stat-scans-total', stats.scans_total);
+    setText('foot-scans-total', stats.scans_total);
+    setText('stat-checkpoints', stats.checkpoints);
+    setText('stat-awaiting', stats.awaiting_first_scan);
   }
 
-  function renderStatusBar(stats) {
-    var bar = byId('status-bar');
-    if (!bar) { return; }
-    var total = stats.total_parcels || 0;
-    var byStatus = stats.by_status || {};
-    bar.innerHTML = '';
-    STATUS_ORDER.forEach(function (status) {
-      var count = byStatus[status] || 0;
-      if (!total || !count) { return; }
-      var segment = document.createElement('div');
-      segment.className = 'status-seg seg-' + status;
-      segment.style.width = (count / total * 100).toFixed(2) + '%';
-      segment.title = STATUS_LABELS[status] + ': ' + count;
-      bar.appendChild(segment);
-    });
-    STATUS_ORDER.forEach(function (status) {
-      var legend = document.querySelector('[data-legend="' + status + '"]');
-      if (legend) { legend.textContent = byStatus[status] || 0; }
-    });
+  function renderCheckpointBars(stats) {
+    var list = byId('checkpoint-bars');
+    if (!list) { return; }
+    var rows = stats.arrivals_by_checkpoint || [];
+    if (!rows.length) {
+      list.innerHTML = '<p class="empty">No checkpoints configured yet.</p>';
+      return;
+    }
+    list.innerHTML = rows.map(function (row) {
+      return '<div class="hbar-row">' +
+        '<span class="hbar-label" title="' + escapeHtml(row.code) + '">' +
+        escapeHtml(row.name) + '</span>' +
+        '<div class="hbar-track"><div class="hbar-fill" data-code="' + escapeHtml(row.code) +
+        '" style="width:' + (row.pct || 0) + '%"></div></div>' +
+        '<span class="hbar-count">' + row.count + '</span>' +
+        '</div>';
+    }).join('');
   }
 
   function renderActivity(stats) {
@@ -121,12 +106,11 @@
     if (!body) { return; }
     var scans = stats.recent_scans || [];
     if (!scans.length) {
-      body.innerHTML = '<tr><td colspan="6" class="empty">No scans yet. Point an ESP32 ' +
-        'scanner at a tagged parcel, or record one from a parcel page.</td></tr>';
+      body.innerHTML = '<tr><td colspan="5" class="empty">No arrivals yet. Scan a tagged ' +
+        'product at a checkpoint, or record one from a parcel page.</td></tr>';
       return;
     }
     body.innerHTML = scans.map(function (scan) {
-      var statusLabel = STATUS_LABELS[scan.status] || scan.status;
       return '<tr>' +
         '<td class="nowrap">' + escapeHtml(formatTime(scan.scanned_at)) +
         ' <span class="muted">(' + escapeHtml(timeAgo(scan.scanned_at)) + ')</span></td>' +
@@ -135,15 +119,13 @@
         '<td>' + escapeHtml(scan.recipient_name) + '</td>' +
         '<td>' + escapeHtml(scan.location_name || '—') + '</td>' +
         '<td class="mono muted">' + escapeHtml(scan.device_id) + '</td>' +
-        '<td><span class="badge badge-' + escapeHtml(scan.status) + '">' +
-        escapeHtml(statusLabel) + '</span></td>' +
         '</tr>';
     }).join('');
   }
 
   function render(stats) {
     renderKpis(stats);
-    renderStatusBar(stats);
+    renderCheckpointBars(stats);
     renderActivity(stats);
     renderRecentScans(stats);
     setText('last-updated', 'Updated ' + new Date().toLocaleTimeString());

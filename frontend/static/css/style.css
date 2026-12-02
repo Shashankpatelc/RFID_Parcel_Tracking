@@ -14,11 +14,8 @@
   --primary-strong: #4338ca;
   --primary-soft: #eef2ff;
 
-  --c-registered: #64748b;
-  --c-in_transit: #f59e0b;
-  --c-out_for_delivery: #8b5cf6;
-  --c-delivered: #10b981;
-  --c-exception: #f43f5e;
+  --accent-amber: #f59e0b;
+  --accent-green: #10b981;
 
   --radius: 14px;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 30px -18px rgba(15, 23, 42, 0.25);
@@ -179,8 +176,8 @@ a:hover { text-decoration: none; }
   width: 4px;
   background: var(--primary);
 }
-.kpi-accent-amber::before { background: var(--c-in_transit); }
-.kpi-accent-green::before { background: var(--c-delivered); }
+.kpi-accent-amber::before { background: var(--accent-amber); }
+.kpi-accent-green::before { background: var(--accent-green); }
 .kpi-accent-indigo::before { background: var(--primary); }
 
 .kpi-label {
@@ -195,31 +192,45 @@ a:hover { text-decoration: none; }
 .kpi-foot { color: var(--muted); font-size: 12.5px; }
 
 /* --------------------------------------------------------------------------
-   Status bar, legend, chart
+   Arrivals-by-checkpoint bars, activity chart
    -------------------------------------------------------------------------- */
 
-.status-bar {
-  display: flex;
-  height: 14px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--line);
-  margin: 4px 0 14px;
+.hbar-list { display: flex; flex-direction: column; gap: 12px; }
+
+.hbar-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 200px) 1fr 42px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
 }
 
-.status-seg { height: 100%; transition: width 0.4s ease; }
+.hbar-label {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-.seg-registered { background: var(--c-registered); }
-.seg-in_transit { background: var(--c-in_transit); }
-.seg-out_for_delivery { background: var(--c-out_for_delivery); }
-.seg-delivered { background: var(--c-delivered); }
-.seg-exception { background: var(--c-exception); }
+.hbar-track {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--line-soft);
+}
 
-.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12px; }
-.legend-item { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
-.legend-item strong { color: var(--ink); }
+.hbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #818cf8, var(--primary));
+  transition: width 0.4s ease;
+}
 
-.swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.hbar-count {
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 
 .chart {
   display: flex;
@@ -298,15 +309,9 @@ a:hover { text-decoration: none; }
   font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
-  background: var(--line);
-  color: #334155;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
 }
-
-.badge-registered { background: #e2e8f0; color: #334155; }
-.badge-in_transit { background: #fef3c7; color: #92400e; }
-.badge-out_for_delivery { background: #ede9fe; color: #5b21b6; }
-.badge-delivered { background: #d1fae5; color: #065f46; }
-.badge-exception { background: #ffe4e6; color: #9f1239; }
 
 /* --------------------------------------------------------------------------
    Buttons, forms, alerts
@@ -533,61 +538,18 @@ input.invalid, select.invalid, textarea.invalid { border-color: #f43f5e; }
   margin-top: 4px;
   border-radius: 50%;
   border: 3px solid var(--surface);
-  box-shadow: 0 0 0 2px var(--c-registered);
-  background: var(--c-registered);
+  box-shadow: 0 0 0 2px #c7d2fe;
+  background: #c7d2fe;
 }
 
-.dot-origin { background: var(--c-registered); box-shadow: 0 0 0 2px var(--c-registered); }
-.dot-transit { background: var(--c-in_transit); box-shadow: 0 0 0 2px var(--c-in_transit); }
-.dot-out_for_delivery { background: var(--c-out_for_delivery); box-shadow: 0 0 0 2px var(--c-out_for_delivery); }
-.dot-delivered { background: var(--c-delivered); box-shadow: 0 0 0 2px var(--c-delivered); }
+.timeline-item.latest .timeline-dot {
+  background: var(--accent-green);
+  box-shadow: 0 0 0 2px var(--accent-green);
+}
 
 .timeline-body { min-width: 0; }
 .timeline-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .timeline-top strong { font-size: 14.5px; }
-
-/* Journey progress */
-
-.progress-steps { list-style: none; margin: 0; padding: 0; }
-
-.step {
-  position: relative;
-  display: flex;
-  gap: 12px;
-  padding-bottom: 20px;
-}
-
-.step:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  left: 8px;
-  top: 20px;
-  bottom: -2px;
-  width: 2px;
-  background: var(--line);
-}
-
-.step.done:not(:last-child)::before { background: var(--c-delivered); }
-
-.step-dot {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
-  border-radius: 50%;
-  border: 2px solid var(--line);
-  background: var(--surface);
-}
-
-.step.done .step-dot { background: var(--c-delivered); border-color: var(--c-delivered); }
-.step.current .step-dot {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.16);
-}
-
-.step-label { font-size: 14px; font-weight: 650; }
-.step.current .step-label { color: var(--primary); }
-.step-desc { margin-top: 1px; }
 
 .api-hint {
   margin-top: 20px;
@@ -654,7 +616,27 @@ input.invalid, select.invalid, textarea.invalid { border-color: #f43f5e; }
 
 .kpi-value-link, .kpi-link { color: inherit; }
 .kpi-value-link:hover { opacity: 0.82; }
-.kpi-link:hover, .legend-item:hover { color: var(--primary); }
+.kpi-link:hover { color: var(--primary); }
+
+.filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filter-check input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.meta-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* --------------------------------------------------------------------------
    Error page
@@ -685,4 +667,5 @@ input.invalid, select.invalid, textarea.invalid { border-color: #f43f5e; }
   .kpis { grid-template-columns: 1fr 1fr; }
   .kpi-value { font-size: 26px; }
   .meta-grid { grid-template-columns: 1fr 1fr; }
+  .hbar-row { grid-template-columns: 110px 1fr 36px; }
 }

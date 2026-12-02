@@ -16,7 +16,6 @@ from backend.routes.dashboard_routes import dashboard_bp
 from backend.routes.parcel_routes import parcel_bp
 from backend.routes.scan_routes import scan_bp
 from backend.seed_demo import seed_demo
-from backend.services.parcel_service import STATUSES, STATUS_LABELS
 
 
 def create_app(config_overrides=None):
@@ -39,13 +38,6 @@ def create_app(config_overrides=None):
     app.template_filter("format_dt")(utils.format_display)
     app.template_filter("time_ago")(utils.time_ago)
     app.template_filter("format_uid")(format_uid)
-
-    @app.context_processor
-    def inject_status_helpers():
-        return {
-            "statuses": [{"value": status, "label": STATUS_LABELS[status]} for status in STATUSES],
-            "status_labels": STATUS_LABELS,
-        }
 
     @app.errorhandler(404)
     def not_found(_error):

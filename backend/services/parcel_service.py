@@ -1,4 +1,10 @@
-"""Parcel persistence, validation and status rules."""
+"""Parcel persistence and validation.
+
+A parcel is a product with an RFID tag attached, plus recipient and
+destination details. Checkpoint arrivals live in the ``scans`` table (see
+``scan_service``) — parcels carry no status of their own; the scan history is
+the single source of truth for where a product has been.
+"""
 from __future__ import annotations
 
 import math
@@ -9,26 +15,6 @@ from backend.database import execute, query_all, query_one
 from backend.rfid_handler import format_uid, is_valid_uid, normalize_uid
 from backend.utils import to_db_timestamp, utc_now
 
-STATUSES = ("registered", "in_transit", "out_for_delivery", "delivered", "exception")
-
-STATUS_LABELS = {
-    "registered": "Registered",
-    "in_transit": "In Transit",
-    "out_for_delivery": "Out for Delivery",
-    "delivered": "Delivered",
-    "exception": "Exception",
-}
-
-# Higher rank = further along the journey. "exception" sits below everything so
-# that a fresh checkpoint scan automatically recovers the parcel.
-STATUS_RANK = {
-    "exception": -1,
-    "registered": 0,
-    "in_transit": 1,
-    "out_for_delivery": 2,
-    "delivered": 3,
-}
-
 _TRACKING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no ambiguous glyphs
 _PHONE_RE = re.compile(r"^\+?[0-9][0-9\s\-()]{5,19}$")
 
@@ -37,7 +23,13 @@ _PARCEL_SELECT = """
            l.name AS origin_location_name,
            l.code AS origin_location_code,
            (SELECT COUNT(*) FROM scans s WHERE s.parcel_id = p.id) AS scan_count,
-           (SELECT MAX(scanned_at) FROM scans s WHERE s.parcel_id = p.id) AS last_scan_at
+           (SELECT MAX(scanned_at) FROM scans s WHERE s.parcel_id = p.id) AS last_scan_at,
+           (SELECT l2.name FROM scans s2 JOIN locations l2 ON l2.id = s2.location_id
+             WHERE s2.parcel_id = p.id
+             ORDER BY s2.scanned_at DESC, s2.id DESC LIMIT 1) AS last_checkpoint_name,
+           (SELECT l2.code FROM scans s2 JOIN locations l2 ON l2.id = s2.location_id
+             WHERE s2.parcel_id = p.id
+             ORDER BY s2.scanned_at DESC, s2.id DESC LIMIT 1) AS last_checkpoint_code
     FROM parcels p
     LEFT JOIN locations l ON l.id = p.origin_location_id
 """
@@ -52,7 +44,7 @@ class ParcelError(ValueError):
 
 
 class DuplicateParcelError(ParcelError):
-    """Raised when a tag UID is already assigned to another parcel."""
+    """Raised when a tag UID is already attached to another parcel."""
 
 
 # ---------------------------------------------------------------------------
@@ -164,13 +156,6 @@ def validate_parcel(conn, data: dict, *, partial: bool = False):
         else:
             cleaned["origin_location_id"] = None
 
-    if partial and present("status"):
-        status = str(data.get("status") or "").strip().lower()
-        if status not in STATUSES:
-            errors["status"] = f"Status must be one of: {', '.join(STATUSES)}."
-        else:
-            cleaned["status"] = status
-
     return cleaned, errors
 
 
@@ -179,33 +164,31 @@ def validate_parcel(conn, data: dict, *, partial: bool = False):
 # ---------------------------------------------------------------------------
 
 def create_parcel(conn, data: dict) -> dict:
-    """Register a new parcel for an RFID tag. Starts in ``registered`` status."""
+    """Register a product: attach an RFID tag to recipient/destination details."""
     cleaned, errors = validate_parcel(conn, data)
     if not errors:
         existing = query_one(conn, "SELECT tracking_number FROM parcels WHERE tag_uid = ?",
                              (cleaned["tag_uid"],))
         if existing:
             raise DuplicateParcelError(
-                f"Tag {format_uid(cleaned['tag_uid'])} is already assigned to parcel "
+                f"Tag {format_uid(cleaned['tag_uid'])} is already attached to parcel "
                 f"{existing['tracking_number']}.",
-                {"tag_uid": "This tag is already assigned to another parcel."},
+                {"tag_uid": "This tag is already attached to another parcel."},
             )
     if errors:
         raise ParcelError("Please fix the highlighted fields.", errors)
 
     origin_id = cleaned.pop("origin_location_id", None)
     if origin_id is None:
-        row = query_one(conn, "SELECT id FROM locations WHERE stage = 'origin' ORDER BY id LIMIT 1")
+        row = query_one(conn, "SELECT id FROM locations ORDER BY id LIMIT 1")
         origin_id = row["id"] if row else None
 
     tracking_number = generate_tracking_number(conn)
-    now = to_db_timestamp()
     execute(
         conn,
         """INSERT INTO parcels (tracking_number, tag_uid, recipient_name, recipient_phone,
-                                 destination, status, origin_location_id, notes,
-                                 created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'registered', ?, ?, ?, ?)""",
+                                 destination, origin_location_id, notes, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             tracking_number,
             cleaned["tag_uid"],
@@ -214,15 +197,14 @@ def create_parcel(conn, data: dict) -> dict:
             cleaned["destination"],
             origin_id,
             cleaned.get("notes"),
-            now,
-            now,
+            to_db_timestamp(),
         ),
     )
     return get_parcel(conn, tracking_number)
 
 
 def update_parcel(conn, tracking_number: str, changes: dict):
-    """Update editable fields of a parcel. Returns ``None`` when it doesn't exist.
+    """Update editable details of a parcel. Returns ``None`` when it doesn't exist.
 
     Identity fields (tracking number, tag UID) are immutable.
     """
@@ -237,8 +219,8 @@ def update_parcel(conn, tracking_number: str, changes: dict):
         return parcel
 
     assignments = ", ".join(f"{key} = ?" for key in cleaned)
-    params = list(cleaned.values()) + [to_db_timestamp(), tracking_number]
-    execute(conn, f"UPDATE parcels SET {assignments}, updated_at = ? WHERE tracking_number = ?", params)
+    params = list(cleaned.values()) + [tracking_number]
+    execute(conn, f"UPDATE parcels SET {assignments} WHERE tracking_number = ?", params)
     return get_parcel(conn, tracking_number)
 
 
@@ -251,15 +233,13 @@ def delete_parcel(conn, tracking_number: str) -> bool:
 # Queries
 # ---------------------------------------------------------------------------
 
-def list_parcels(conn, status=None, search=None, page=1, per_page=20) -> dict:
+def list_parcels(conn, search=None, awaiting_first_scan=False, page=1, per_page=20) -> dict:
     """Paginated, filterable parcel list.
 
     ``search`` matches tracking number, tag UID, recipient and destination.
+    ``awaiting_first_scan`` restricts to parcels with no checkpoint arrival yet.
     """
     where, params = [], []
-    if status in STATUSES:
-        where.append("p.status = ?")
-        params.append(status)
     if search:
         term = f"%{search.strip()}%"
         where.append(
@@ -272,6 +252,8 @@ def list_parcels(conn, status=None, search=None, page=1, per_page=20) -> dict:
             where[-1] += " OR p.tag_uid LIKE ?"
             params.append(f"%{normalize_uid(search)}%")
         where[-1] += ")"
+    if awaiting_first_scan:
+        where.append("NOT EXISTS (SELECT 1 FROM scans s WHERE s.parcel_id = p.id)")
     clause = f" WHERE {' AND '.join(where)}" if where else ""
 
     total = query_one(conn, "SELECT COUNT(*) AS n FROM parcels p" + clause, params)["n"]
@@ -294,10 +276,10 @@ def list_parcels(conn, status=None, search=None, page=1, per_page=20) -> dict:
 
 
 def parcel_scans(conn, parcel_id: int) -> list:
-    """Chronological scan history for a parcel (with checkpoint details)."""
+    """Chronological checkpoint-arrival history for a parcel."""
     rows = query_all(
         conn,
-        """SELECT s.*, l.name AS location_name, l.code AS location_code, l.stage AS stage
+        """SELECT s.*, l.name AS location_name, l.code AS location_code
            FROM scans s
            LEFT JOIN locations l ON l.id = s.location_id
            WHERE s.parcel_id = ?

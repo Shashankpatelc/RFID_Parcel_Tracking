@@ -9,17 +9,17 @@
   <div class="detail-main">
     <div class="detail-top">
       <h1 class="mono">{{ parcel.tracking_number }}</h1>
-      <span class="badge badge-{{ parcel.status }}">{{ status_labels.get(parcel.status, parcel.status) }}</span>
+      <span class="badge">{{ 'Last checkpoint: ' ~ parcel.last_checkpoint_name if parcel.last_checkpoint_name else 'Awaiting first scan' }}</span>
     </div>
     <p class="page-sub">{{ parcel.recipient_name }} · {{ parcel.destination }}</p>
 
     <div class="meta-grid">
       <div class="meta-item"><span>Tag UID</span><strong class="mono">{{ parcel.tag_uid | format_uid }}</strong></div>
       <div class="meta-item"><span>Phone</span><strong>{{ parcel.recipient_phone or '—' }}</strong></div>
-      <div class="meta-item"><span>Origin</span><strong>{{ parcel.origin_location_name or '—' }}</strong></div>
+      <div class="meta-item"><span>Tagged at</span><strong>{{ parcel.origin_location_name or '—' }}</strong></div>
       <div class="meta-item"><span>Registered</span><strong>{{ parcel.created_at | format_dt }}</strong></div>
-      <div class="meta-item"><span>Last update</span><strong>{{ parcel.updated_at | format_dt }}</strong></div>
-      <div class="meta-item"><span>Scans</span><strong>{{ parcel.scan_count }}</strong></div>
+      <div class="meta-item"><span>Last checkpoint</span><strong>{{ parcel.last_checkpoint_name or '—' }}</strong></div>
+      <div class="meta-item"><span>Arrivals</span><strong>{{ parcel.scan_count }}</strong></div>
     </div>
 
     {% if parcel.notes %}<p class="notes">{{ parcel.notes }}</p>{% endif %}
@@ -28,21 +28,21 @@
   <div class="detail-actions">
     <form class="scan-form" method="post"
           action="{{ url_for('parcels.record_scan_form', tracking_number=parcel.tracking_number) }}">
-      <label for="location_code">Record scan at checkpoint</label>
+      <label for="location_code">Record arrival at checkpoint</label>
       <div class="scan-form-row">
         <select id="location_code" name="location_code" required>
           {% for location in locations %}
             <option value="{{ location.code }}">{{ location.name }}</option>
           {% endfor %}
         </select>
-        <button class="btn btn-primary" type="submit">Scan</button>
+        <button class="btn btn-primary" type="submit">Record</button>
       </div>
       <p class="hint">Simulates a scanner reading this tag at the chosen checkpoint.</p>
     </form>
 
     <form method="post"
           action="{{ url_for('parcels.delete_parcel_form', tracking_number=parcel.tracking_number) }}"
-          onsubmit="return confirm('Delete {{ parcel.tracking_number }} and its scan history?');">
+          onsubmit="return confirm('Delete {{ parcel.tracking_number }} and its arrival history?');">
       <button class="btn btn-danger-ghost btn-sm" type="submit">Delete parcel</button>
     </form>
   </div>
@@ -51,19 +51,20 @@
 <div class="grid grid-2">
   <section class="card">
     <div class="card-head">
-      <h2 class="card-title">Tracking timeline</h2>
-      <span class="card-sub">{{ scans | length }} scan{{ 's' if scans | length != 1 }}</span>
+      <h2 class="card-title">Checkpoints reached</h2>
+      <span class="card-sub">{{ scans | length }} arrival{{ 's' if scans | length != 1 }}</span>
     </div>
 
     {% if scans %}
       <ol class="timeline">
         {% for scan in scans | reverse %}
-          <li class="timeline-item">
-            <span class="timeline-dot dot-{{ scan.stage or 'none' }}"></span>
+          <li class="timeline-item {{ 'latest' if loop.first }}">
+            <span class="timeline-dot"></span>
             <div class="timeline-body">
               <div class="timeline-top">
                 <strong>{{ scan.location_name or 'Unknown checkpoint' }}</strong>
                 <span class="muted small mono">{{ scan.location_code or '' }}</span>
+                {% if loop.first %}<span class="badge">latest</span>{% endif %}
               </div>
               <div class="muted small">{{ scan.scanned_at | format_dt }} · {{ scan.scanned_at | time_ago }}</div>
               <div class="muted small mono">
@@ -74,25 +75,20 @@
         {% endfor %}
       </ol>
     {% else %}
-      <p class="empty">No scans yet — this parcel is waiting for its first checkpoint read.</p>
+      <p class="empty">No arrivals yet — this product has not been scanned at any checkpoint.</p>
     {% endif %}
   </section>
 
   <section class="card">
     <div class="card-head">
-      <h2 class="card-title">Journey progress</h2>
+      <h2 class="card-title">Arrival summary</h2>
     </div>
-    <ol class="progress-steps">
-      {% for step in journey %}
-        <li class="step {{ 'done' if step.done }} {{ 'current' if step.current }}">
-          <span class="step-dot"></span>
-          <div>
-            <div class="step-label">{{ step.label }}</div>
-            <div class="step-desc muted small">{{ step.hint }}</div>
-          </div>
-        </li>
-      {% endfor %}
-    </ol>
+    <div class="meta-grid meta-grid-2">
+      <div class="meta-item"><span>First arrival</span><strong>{{ first_arrival.scanned_at | format_dt if first_arrival else '—' }}</strong></div>
+      <div class="meta-item"><span>Latest arrival</span><strong>{{ latest_arrival.scanned_at | format_dt if latest_arrival else '—' }}</strong></div>
+      <div class="meta-item"><span>Distinct checkpoints</span><strong>{{ distinct_checkpoints }}</strong></div>
+      <div class="meta-item"><span>Total arrivals</span><strong>{{ parcel.scan_count }}</strong></div>
+    </div>
 
     <div class="api-hint">
       <div class="api-hint-title">Scanner payload for this tag</div>

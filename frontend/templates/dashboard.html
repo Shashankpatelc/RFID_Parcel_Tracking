@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Dashboard</h1>
-    <p class="page-sub">Live view of parcels moving through RFID checkpoints.</p>
+    <p class="page-sub">Every RFID tag read registers that a product reached a checkpoint.</p>
   </div>
   <span class="live-pill"><span class="live-dot"></span><span id="last-updated">Live</span></span>
 </div>
@@ -13,51 +13,42 @@
   <div class="card kpi">
     <span class="kpi-label">Total parcels</span>
     <a class="kpi-value-link" href="{{ url_for('parcels.parcels_page') }}"><span class="kpi-value" id="stat-total">{{ stats.total_parcels }}</span></a>
-    <span class="kpi-foot"><a class="kpi-link" href="{{ url_for('parcels.parcels_page', status='registered') }}"><span id="foot-registered">{{ stats.by_status.registered }}</span> registered, awaiting first scan</a></span>
-  </div>
-  <div class="card kpi kpi-accent-amber">
-    <span class="kpi-label">In transit</span>
-    <a class="kpi-value-link" href="{{ url_for('parcels.parcels_page', status='in_transit') }}"><span class="kpi-value" id="stat-active">{{ stats.active_parcels }}</span></a>
-    <span class="kpi-foot"><a class="kpi-link" href="{{ url_for('parcels.parcels_page', status='in_transit') }}"><span id="stat-stale">{{ stats.stale_parcels }}</span> stale (no scan in {{ stale_hours }}h)</a></span>
-  </div>
-  <div class="card kpi kpi-accent-green">
-    <span class="kpi-label">Delivered</span>
-    <a class="kpi-value-link" href="{{ url_for('parcels.parcels_page', status='delivered') }}"><span class="kpi-value" id="stat-delivered">{{ stats.by_status.delivered }}</span></a>
-    <span class="kpi-foot"><span id="stat-rate">{{ stats.delivery_rate }}</span>% delivery rate</span>
+    <span class="kpi-foot">products with an RFID tag attached</span>
   </div>
   <div class="card kpi kpi-accent-indigo">
-    <span class="kpi-label">Scans today</span>
+    <span class="kpi-label">Arrivals today</span>
     <span class="kpi-value" id="stat-today">{{ stats.scans_today }}</span>
-    <span class="kpi-foot"><span id="stat-scans-total">{{ stats.scans_total }}</span> scans all-time</span>
+    <span class="kpi-foot"><span id="foot-scans-total">{{ stats.scans_total }}</span> checkpoint arrivals all-time</span>
+  </div>
+  <div class="card kpi kpi-accent-green">
+    <span class="kpi-label">Checkpoints</span>
+    <span class="kpi-value" id="stat-checkpoints">{{ stats.checkpoints }}</span>
+    <span class="kpi-foot">scanner locations in the network</span>
+  </div>
+  <div class="card kpi kpi-accent-amber">
+    <span class="kpi-label">Awaiting first scan</span>
+    <a class="kpi-value-link" href="{{ url_for('parcels.parcels_page', awaiting='1') }}"><span class="kpi-value" id="stat-awaiting">{{ stats.awaiting_first_scan }}</span></a>
+    <span class="kpi-foot">no checkpoint arrival recorded yet</span>
   </div>
 </section>
 
 <section class="grid grid-2">
   <div class="card">
     <div class="card-head">
-      <h2 class="card-title">Status breakdown</h2>
-      <span class="card-sub">{{ stats.total_parcels }} parcels</span>
+      <h2 class="card-title">Arrivals by checkpoint</h2>
+      <span class="card-sub">{{ stats.scans_total }} arrivals</span>
     </div>
-    {% set total = stats.total_parcels or 1 %}
-    <div class="status-bar" id="status-bar">
-      {% for status, count in stats.by_status.items() %}
-        <div class="status-seg seg-{{ status }}" data-seg="{{ status }}"
-             style="width: {{ (count / total * 100) | round(2) }}%"
-             title="{{ status_labels.get(status, status) }}: {{ count }}"></div>
+    <div class="hbar-list" id="checkpoint-bars">
+      {% for row in stats.arrivals_by_checkpoint %}
+        <div class="hbar-row">
+          <span class="hbar-label" title="{{ row.code }}">{{ row.name }}</span>
+          <div class="hbar-track"><div class="hbar-fill" data-code="{{ row.code }}" style="width: {{ row.pct }}%"></div></div>
+          <span class="hbar-count">{{ row.count }}</span>
+        </div>
+      {% else %}
+        <p class="empty">No checkpoints configured yet.</p>
       {% endfor %}
     </div>
-    <div class="legend">
-      {% for status, count in stats.by_status.items() %}
-        <a class="legend-item" href="{{ url_for('parcels.parcels_page', status=status) }}">
-          <span class="swatch seg-{{ status }}"></span>
-          {{ status_labels.get(status, status) }} · <strong data-legend="{{ status }}">{{ count }}</strong>
-        </a>
-      {% endfor %}
-    </div>
-    <p class="muted small">
-      Average delivery time:
-      <strong>{{ '%.1f'|format(stats.avg_delivery_hours) ~ ' hours' if stats.avg_delivery_hours is not none else '—' }}</strong>
-    </p>
   </div>
 
   <div class="card">
@@ -80,7 +71,7 @@
 
 <section class="card">
   <div class="card-head">
-    <h2 class="card-title">Recent scans</h2>
+    <h2 class="card-title">Recent checkpoint arrivals</h2>
     <a class="btn btn-ghost btn-sm" href="{{ url_for('parcels.parcels_page') }}">View all parcels →</a>
   </div>
   <div class="table-wrap">
@@ -88,7 +79,7 @@
       <thead>
         <tr>
           <th>Time</th><th>Tracking</th><th>Recipient</th>
-          <th>Checkpoint</th><th>Device</th><th>Status</th>
+          <th>Checkpoint</th><th>Device</th>
         </tr>
       </thead>
       <tbody id="recent-scans-body">
@@ -100,11 +91,10 @@
             <td>{{ scan.recipient_name }}</td>
             <td>{{ scan.location_name or '—' }}</td>
             <td class="mono muted">{{ scan.device_id }}</td>
-            <td><span class="badge badge-{{ scan.status }}">{{ status_labels.get(scan.status, scan.status) }}</span></td>
           </tr>
         {% else %}
           <tr>
-            <td colspan="6" class="empty">No scans yet. Point an ESP32 scanner at a tagged parcel,
+            <td colspan="5" class="empty">No arrivals yet. Scan a tagged product at a checkpoint,
               or record one from a parcel page.</td>
           </tr>
         {% endfor %}
