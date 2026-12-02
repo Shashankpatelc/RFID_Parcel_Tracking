@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Generated SQLite database (created automatically on first run)
+database/tracking.db
+database/*.db-journal
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Register parcel · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Register parcel</h1>
+    <p class="page-sub">Attach an RFID tag and create a tracking record for it.</p>
+  </div>
+</div>
+
+<form class="card form-card" method="post" action="{{ url_for('parcels.register_parcel') }}" novalidate>
+  <div class="form-grid">
+    <div class="field">
+      <label for="tag_uid">RFID tag UID <span class="req">*</span></label>
+      <input id="tag_uid" name="tag_uid" required autocomplete="off" spellcheck="false"
+             placeholder="e.g. 04:A3:B2:C1" value="{{ form.tag_uid or '' }}"
+             class="{{ 'invalid' if errors.tag_uid }}">
+      <p class="hint">Scan the tag with the reader or type the UID — any separator or case is accepted.</p>
+      {% if errors.tag_uid %}<p class="field-error">{{ errors.tag_uid }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="origin_location_code">Origin checkpoint</label>
+      <select id="origin_location_code" name="origin_location_code">
+        {% for location in locations %}
+          <option value="{{ location.code }}" {{ 'selected' if form.origin_location_code == location.code }}>
+            {{ location.name }} ({{ location.code }})
+          </option>
+        {% endfor %}
+      </select>
+      {% if errors.origin_location_code %}<p class="field-error">{{ errors.origin_location_code }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="recipient_name">Recipient name <span class="req">*</span></label>
+      <input id="recipient_name" name="recipient_name" required maxlength="120"
+             placeholder="e.g. Ananya Rao" value="{{ form.recipient_name or '' }}"
+             class="{{ 'invalid' if errors.recipient_name }}">
+      {% if errors.recipient_name %}<p class="field-error">{{ errors.recipient_name }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="recipient_phone">Recipient phone</label>
+      <input id="recipient_phone" name="recipient_phone" autocomplete="off"
+             placeholder="e.g. +91 98450 12345" value="{{ form.recipient_phone or '' }}"
+             class="{{ 'invalid' if errors.recipient_phone }}">
+      {% if errors.recipient_phone %}<p class="field-error">{{ errors.recipient_phone }}</p>{% endif %}
+    </div>
+
+    <div class="field field-wide">
+      <label for="destination">Destination <span class="req">*</span></label>
+      <input id="destination" name="destination" required maxlength="200"
+             placeholder="e.g. Indiranagar, Bengaluru 560038" value="{{ form.destination or '' }}"
+             class="{{ 'invalid' if errors.destination }}">
+      {% if errors.destination %}<p class="field-error">{{ errors.destination }}</p>{% endif %}
+    </div>
+
+    <div class="field field-wide">
+      <label for="notes">Notes</label>
+      <textarea id="notes" name="notes" rows="3" maxlength="500"
+                placeholder="Handling instructions, contents, …">{{ form.notes or '' }}</textarea>
+      {% if errors.notes %}<p class="field-error">{{ errors.notes }}</p>{% endif %}
+    </div>
+  </div>
+
+  {% if errors.form %}<div class="alert alert-error">{{ errors.form }}</div>{% endif %}
+
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{{ url_for('parcels.parcels_page') }}">Cancel</a>
+    <button class="btn btn-primary" type="submit">Register parcel</button>
+  </div>
+</form>
+{% endblock %}
