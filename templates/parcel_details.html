@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}{{ parcel.parcel_code }} · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<a class="text-decoration-none" href="{{ url_for('parcels') }}">← All parcels</a>
+<h1 class="h3 mt-2 mb-4">{{ parcel.parcel_code }}</h1>
+
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Parcel details</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Recipient</span><span class="fw-semibold">{{ parcel.recipient_name }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Phone</span><span>{{ parcel.recipient_phone or '—' }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Destination</span><span>{{ parcel.destination or '—' }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">RFID UID</span><span class="font-monospace">{{ parcel.rfid_uid_display }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Status</span><span class="badge bg-primary">{{ parcel.status }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Latest checkpoint</span><span class="fw-semibold">{{ parcel.current_checkpoint or 'Not scanned yet' }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Last scanned</span><span>{{ parcel.last_seen_at or '—' }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Registered</span><span>{{ parcel.created_at }}</span>
+        </li>
+        {% if parcel.description %}
+        <li class="list-group-item">
+          <div class="text-muted">Description</div>
+          <div>{{ parcel.description }}</div>
+        </li>
+        {% endif %}
+      </ul>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('delete_parcel', parcel_id=parcel.id) }}"
+              onsubmit="return confirm('Delete this parcel? Its scan history links will be removed.');">
+          <button class="btn btn-outline-danger btn-sm" type="submit">Delete parcel</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header">Scan history</div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>#</th><th>Checkpoint</th><th>Device</th><th>Scanned at</th></tr></thead>
+          <tbody>
+            {% for s in history %}
+            <tr>
+              <td>{{ s.id }}</td>
+              <td>{{ s.checkpoint }}</td>
+              <td>{{ s.device_id or '—' }}</td>
+              <td class="text-nowrap">{{ s.scanned_at }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-center text-muted py-4">
+              This parcel has not been scanned yet.
+            </td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

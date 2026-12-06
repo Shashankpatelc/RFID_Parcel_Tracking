@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Register Parcel · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Register a parcel</h1>
+
+<div class="card">
+  <div class="card-body">
+    {% if error %}
+    <div class="alert alert-danger">{{ error }}</div>
+    {% endif %}
+
+    <p class="text-muted">
+      First scan the tag on the ESP32 Serial Monitor (Phase 1) and copy its UID here,
+      e.g. <span class="font-monospace">04:A3:B2:C1</span>. Colons/spaces are optional.
+    </p>
+
+    <form method="post">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label" for="recipient_name">Recipient name *</label>
+          <input class="form-control" id="recipient_name" name="recipient_name" required
+                 value="{{ form.recipient_name or '' }}" placeholder="e.g. Priya Sharma">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="rfid_uid">RFID UID *</label>
+          <input class="form-control font-monospace" id="rfid_uid" name="rfid_uid" required
+                 value="{{ form.rfid_uid or '' }}" placeholder="04:A3:B2:C1">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="recipient_phone">Recipient phone</label>
+          <input class="form-control" id="recipient_phone" name="recipient_phone"
+                 value="{{ form.recipient_phone or '' }}" placeholder="Optional">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="destination">Destination</label>
+          <input class="form-control" id="destination" name="destination"
+                 value="{{ form.destination or '' }}" placeholder="e.g. Mysuru, Karnataka">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="status">Status</label>
+          <select class="form-select" id="status" name="status">
+            {% for s in ['Registered', 'In Transit', 'Out for Delivery', 'Delivered'] %}
+            <option value="{{ s }}" {% if form.status == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="parcel_code">Parcel code (optional)</label>
+          <input class="form-control" id="parcel_code" name="parcel_code"
+                 value="{{ form.parcel_code or '' }}" placeholder="Leave blank to auto-generate">
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="description">Description</label>
+          <textarea class="form-control" id="description" name="description" rows="2"
+                    placeholder="Contents / notes (optional)">{{ form.description or '' }}</textarea>
+        </div>
+      </div>
+      <button class="btn btn-primary mt-3" type="submit">Register parcel</button>
+      <a class="btn btn-outline-secondary mt-3" href="{{ url_for('parcels') }}">Cancel</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

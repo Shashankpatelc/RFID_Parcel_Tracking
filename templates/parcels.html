@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Parcels · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+  <h1 class="h3 mb-0">Parcels <span class="text-muted fs-6">({{ parcels|length }})</span></h1>
+  <a class="btn btn-primary" href="{{ url_for('register') }}">+ Register parcel</a>
+</div>
+
+<form class="row g-2 mb-4" method="get" action="{{ url_for('parcels') }}">
+  <div class="col-md-9">
+    <input class="form-control" name="q" value="{{ q }}"
+           placeholder="Search by parcel ID, recipient, destination or RFID UID…">
+  </div>
+  <div class="col-md-3 d-grid">
+    <button class="btn btn-outline-dark" type="submit">Search</button>
+  </div>
+</form>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead>
+        <tr>
+          <th>Parcel ID</th><th>Recipient</th><th>Destination</th><th>RFID UID</th>
+          <th>Latest checkpoint</th><th>Last scanned</th><th>Status</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in parcels %}
+        <tr>
+          <td><a href="{{ url_for('parcel_details', parcel_id=p.id) }}">{{ p.parcel_code }}</a></td>
+          <td>{{ p.recipient_name }}</td>
+          <td>{{ p.destination or '—' }}</td>
+          <td class="font-monospace">{{ p.rfid_uid_display }}</td>
+          <td>{{ p.current_checkpoint or '—' }}</td>
+          <td class="text-nowrap">{{ p.last_seen_at or 'never' }}</td>
+          <td><span class="badge bg-primary">{{ p.status }}</span></td>
+          <td class="text-nowrap">
+            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('parcel_details', parcel_id=p.id) }}">Details</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center text-muted py-4">
+          {% if q %}No parcels match “{{ q }}”.{% else %}No parcels yet.{% endif %}
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
