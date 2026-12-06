@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Test Scan · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Simulate an RFID scan</h1>
+<p class="text-muted">
+  This sends the same request the ESP32 sends to <span class="font-monospace">POST /api/scan</span>,
+  so you can test the whole backend before touching hardware. Try a registered UID,
+  an unknown UID (e.g. <span class="font-monospace">FF:FF:FF:FF</span>), and the same UID
+  twice in a row (the second one should come back as a duplicate).
+</p>
+
+<div class="card">
+  <div class="card-body">
+    <form id="simulate-form">
+      <div class="row g-3">
+        <div class="col-md-5">
+          <label class="form-label" for="sim-uid">RFID UID</label>
+          <input class="form-control font-monospace" id="sim-uid" required placeholder="04:A3:B2:C1">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="sim-checkpoint">Checkpoint</label>
+          <input class="form-control" id="sim-checkpoint" value="Checkpoint-1">
+        </div>
+        <div class="col-md-3 d-flex align-items-end">
+          <button class="btn btn-primary w-100" type="submit">Send scan</button>
+        </div>
+      </div>
+    </form>
+    <div id="simulate-result" class="mt-3"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('simulate-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  var box = document.getElementById('simulate-result');
+  box.innerHTML = '<div class="alert alert-secondary mb-0">Sending…</div>';
+  try {
+    var resp = await fetch('/api/scan', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        uid: document.getElementById('sim-uid').value,
+        checkpoint: document.getElementById('sim-checkpoint').value,
+        device_id: 'Web-Simulator'
+      })
+    });
+    var data = await resp.json();
+    var cls = resp.ok ? (data.status === 'duplicate' ? 'warning' : 'success') : 'danger';
+    box.innerHTML = '<div class="alert alert-' + cls + ' mb-0"><strong>HTTP ' + resp.status +
+      ' · ' + data.status + '</strong><pre class="mb-0 mt-2">' +
+      JSON.stringify(data, null, 2).replace(/</g, '&lt;') + '</pre></div>';
+  } catch (err) {
+    box.innerHTML = '<div class="alert alert-danger mb-0">Request failed: ' + err + '</div>';
+  }
+});
+</script>
+{% endblock %}

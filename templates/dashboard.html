@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · RFID Parcel Tracking{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Dashboard</h1>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card h-100">
+      <div class="card-body">
+        <div class="text-muted small">Total parcels</div>
+        <div class="fs-2 fw-bold" id="stat-total-parcels">{{ stats.total_parcels }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card h-100">
+      <div class="card-body">
+        <div class="text-muted small">Scans today</div>
+        <div class="fs-2 fw-bold" id="stat-scans-today">{{ stats.scans_today }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card h-100">
+      <div class="card-body">
+        <div class="text-muted small">Parcels scanned today</div>
+        <div class="fs-2 fw-bold" id="stat-parcels-today">{{ stats.parcels_scanned_today }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card h-100">
+      <div class="card-body">
+        <div class="text-muted small">Unknown tag scans</div>
+        <div class="fs-2 fw-bold text-danger" id="stat-unknown">{{ stats.unknown_tags }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Latest scans</span>
+        <span class="badge bg-secondary" id="live-badge">auto-refresh on</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr><th>Time</th><th>Parcel</th><th>RFID UID</th><th>Checkpoint</th><th>Status</th></tr>
+          </thead>
+          <tbody id="recent-scans-body">
+            {% for s in recent_scans %}
+            <tr>
+              <td class="text-nowrap">{{ s.scanned_at }}</td>
+              <td>
+                {% if s.parcel_id %}
+                  <a href="{{ url_for('parcel_details', parcel_id=s.parcel_id) }}">{{ s.parcel_code }}</a><br>
+                  <span class="text-muted small">{{ s.recipient_name }}</span>
+                {% else %}
+                  <span class="text-danger">— unknown —</span>
+                {% endif %}
+              </td>
+              <td class="font-monospace">{{ s.rfid_uid_display }}</td>
+              <td>{{ s.checkpoint }}</td>
+              <td>
+                {% if s.status == 'unknown' %}
+                  <span class="badge bg-danger">Unknown tag</span>
+                {% else %}
+                  <span class="badge bg-success">Registered</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-center text-muted py-4">
+              No scans yet. Register a parcel, then scan its tag (or use
+              <a href="{{ url_for('simulate') }}">Test Scan</a>).
+            </td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">Recently registered parcels</div>
+      <ul class="list-group list-group-flush">
+        {% for p in recent_parcels %}
+        <li class="list-group-item d-flex justify-content-between align-items-start">
+          <div>
+            <a href="{{ url_for('parcel_details', parcel_id=p.id) }}">{{ p.parcel_code }}</a>
+            <div class="text-muted small">{{ p.recipient_name }} · {{ p.destination or '—' }}</div>
+            <div class="font-monospace small">{{ p.rfid_uid_display }}</div>
+          </div>
+          <span class="badge bg-primary">{{ p.status }}</span>
+        </li>
+        {% else %}
+        <li class="list-group-item text-muted">No parcels yet.
+          <a href="{{ url_for('register') }}">Register the first one</a>.
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="card-body">
+        <a class="btn btn-primary w-100" href="{{ url_for('register') }}">+ Register a parcel</a>
+        <a class="btn btn-outline-secondary w-100 mt-2" href="{{ url_for('simulate') }}">Simulate an RFID scan</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
